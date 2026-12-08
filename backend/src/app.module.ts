@@ -20,6 +20,7 @@ import { EnterpriseModule } from './modules/enterprise/enterprise.module';
 import { CommercialModule } from './modules/commercial/commercial.module';
 import { ScanModule } from './modules/scan/scan.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
     CommercialModule, // ZM-COM-BILL-001 billing, subscriptions & participation
     ScanModule, // Prescription scan — AI/Vision fallback (OCR runs in-browser)
     IntegrationsModule, // External-dependency status for the admin console
+    InventoryModule, // Batch inventory: FEFO stock, invoices, suppliers, alerts
   ],
   providers: [
     // Enforce the configured rate limit globally. Without this the
