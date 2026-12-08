@@ -68,6 +68,12 @@ const PharmacyNotifications = lazyImport(() => import('@/pages/pharmacy/Pharmacy
 const PharmacyProfile = lazyImport(() => import('@/pages/pharmacy/PharmacyProfile'), 'PharmacyProfile')
 const PharmacySettings = lazyImport(() => import('@/pages/pharmacy/PharmacySettings'), 'PharmacySettings')
 const PharmacyBilling = lazyImport(() => import('@/pages/pharmacy/PharmacyBilling'), 'PharmacyBilling')
+// Batch inventory (stock & batches, purchase invoices, suppliers, stock insights)
+const PharmacyStock = lazyImport(() => import('@/pages/pharmacy/PharmacyStock'), 'PharmacyStock')
+const PharmacyInvoices = lazyImport(() => import('@/pages/pharmacy/PharmacyInvoices'), 'PharmacyInvoices')
+const PharmacyInvoiceReview = lazyImport(() => import('@/pages/pharmacy/PharmacyInvoiceReview'), 'PharmacyInvoiceReview')
+const PharmacySuppliers = lazyImport(() => import('@/pages/pharmacy/PharmacySuppliers'), 'PharmacySuppliers')
+const PharmacyStockInsights = lazyImport(() => import('@/pages/pharmacy/PharmacyStockInsights'), 'PharmacyStockInsights')
 
 import Login from '@/pages/Login'
 import Register from '@/pages/Register'
@@ -184,6 +190,11 @@ export const router = createBrowserRouter([
           { path: 'profile', element: <PharmacyProfile /> },
           { path: 'billing', element: <PharmacyBilling /> },
           { path: 'settings', element: <PharmacySettings /> },
+          { path: 'stock', element: <PharmacyStock /> },
+          { path: 'invoices', element: <PharmacyInvoices /> },
+          { path: 'invoices/:id', element: <PharmacyInvoiceReview /> },
+          { path: 'suppliers', element: <PharmacySuppliers /> },
+          { path: 'stock-insights', element: <PharmacyStockInsights /> },
         ],
       },
     ],

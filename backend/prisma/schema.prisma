@@ -229,6 +229,11 @@ model MedicineEntity {
   changeLogs          MedicineChangeLog[]
   signalNotifications SignalNotification[]
 
+  // Batch inventory held against this identity, by any pharmacy.
+  stockBatches         StockBatch[]
+  stockMovements       StockMovement[]
+  purchaseInvoiceLines PurchaseInvoiceLine[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -365,6 +370,16 @@ model Pharmacy {
   /// maintains stock by hand simply has no row here.
   integration PharmacyIntegration?
   syncRuns    PharmacySyncRun[]
+
+  /// Batch-level inventory (see "Batch inventory" below). Additive: a pharmacy
+  /// with no batches keeps reporting availability exactly as before.
+  stockBatches          StockBatch[]
+  stockMovements        StockMovement[]
+  stockDeductions       StockDeduction[]
+  suppliers             Supplier[]
+  purchaseInvoices      PurchaseInvoice[]
+  inventoryAlerts       InventoryAlert[]
+  inventoryAlertSetting InventoryAlertSetting?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1712,4 +1727,386 @@ model PharmacySyncRun {
   note String?
 
   @@index([pharmacyId, startedAt])
+}
+
+// ---------------------------------------------------------------------------
+// Batch inventory — FEFO stock, purchase invoices, suppliers, stock alerts
+//
+// Additive to the status-based inventory above. AvailabilitySignal stays the
+// one table patient search reads; a medicine that has batches has its signal
+// derived from sellable batch quantity (see inventory/availability-sync.ts),
+// and a medicine with no batches keeps the manual status it always had.
+//
+// Exact quantities, purchase prices and supplier details are confidential to
+// the pharmacy. None of these tables is read by any public route.
+// ---------------------------------------------------------------------------
+
+/// Stored state of a batch. Whether it is *sellable* is derived: ACTIVE, not
+/// past its expiry date, and holding stock. EXPIRED is set by the scheduled
+/// expiry job so the state is visible without recomputing dates everywhere.
+enum StockBatchStatus {
+  ACTIVE
+  QUARANTINED
+  RECALLED
+  EXPIRED
+}
+
+/// A pharmacy's supplier (distributor / wholesaler). Scoped to the pharmacy:
+/// two pharmacies buying from the same distributor hold two rows, because each
+/// one's contact details, terms and purchase history are its own business.
+model Supplier {
+  id             String   @id @default(cuid())
+  pharmacyId     String
+  pharmacy       Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  name           String
+  /// Case/space/punctuation-insensitive name — the per-pharmacy uniqueness key
+  /// and what an extracted invoice supplier is matched on.
+  normalizedName String
+  contactName    String?
+  email          String?
+  phone          String?
+  /// GSTIN / VAT number as printed on the supplier's invoices.
+  taxId          String?
+  /// Wholesale drug licence number.
+  licenseNumber  String?
+  addressLine    String?
+  city           String?
+  country        String?
+  notes          String?
+  isActive       Boolean  @default(true)
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  batches  StockBatch[]
+  invoices PurchaseInvoice[]
+
+  @@unique([pharmacyId, normalizedName])
+}
+
+/// One batch (lot) of one medicine held by one pharmacy.
+///
+/// `quantity` is what is on hand now; `receivedQuantity` is everything ever
+/// received into it. A CHECK constraint in the migration keeps quantity from
+/// going negative whatever code path writes it.
+model StockBatch {
+  id                String           @id @default(cuid())
+  pharmacyId        String
+  pharmacy          Pharmacy         @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  medicineId        String
+  medicine          MedicineEntity   @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batchNumber       String
+  manufacturer      String?
+  manufacturingDate DateTime?        @db.Date
+  /// Last day the batch may be sold. A batch is expired from the following day.
+  expiryDate        DateTime         @db.Date
+  quantity          Int              @default(0)
+  receivedQuantity  Int              @default(0)
+  /// Weighted-average purchase cost per unit across every receipt into this
+  /// batch. Null when no receipt carried a price.
+  purchasePrice     Decimal?         @db.Decimal(12, 4)
+  /// Selling price (MRP) per unit, as last recorded.
+  sellingPrice      Decimal?         @db.Decimal(12, 2)
+  supplierId        String?
+  supplier          Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status            StockBatchStatus @default(ACTIVE)
+  createdById       String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  movements   StockMovement[]
+  allocations StockAllocation[]
+
+  @@unique([pharmacyId, medicineId, batchNumber])
+  @@index([pharmacyId, medicineId, status, expiryDate])
+  @@index([pharmacyId, expiryDate])
+  @@index([supplierId])
+}
+
+enum StockMovementType {
+  RECEIPT
+  DEDUCTION
+  REVERSAL
+  ADJUSTMENT
+  EXPIRY_WRITE_OFF
+}
+
+/// Immutable stock ledger. Every change to a batch quantity writes exactly one
+/// row here, in the same transaction, with the reason and what caused it.
+model StockMovement {
+  id            String            @id @default(cuid())
+  pharmacyId    String
+  pharmacy      Pharmacy          @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  medicineId    String
+  medicine      MedicineEntity    @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batchId       String
+  batch         StockBatch        @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  type          StockMovementType
+  /// Signed: positive into stock, negative out of it.
+  quantityDelta Int
+  /// Batch quantity immediately after this movement.
+  balanceAfter  Int
+  reason        String
+  /// PURCHASE_INVOICE | STOCK_DEDUCTION | STOCK_REVERSAL | MANUAL | SYSTEM
+  referenceType String?
+  referenceId   String?
+  unitCost      Decimal?          @db.Decimal(12, 4)
+  actorId       String?
+  createdAt     DateTime          @default(now())
+
+  @@index([pharmacyId, createdAt])
+  @@index([pharmacyId, medicineId, createdAt])
+  @@index([batchId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+enum StockDeductionStatus {
+  APPLIED
+  PARTIALLY_REVERSED
+  REVERSED
+}
+
+/// A confirmed sale / fulfilment taken out of stock, keyed for idempotency.
+///
+/// The (pharmacyId, idempotencyKey) unique index is what makes a retried
+/// request a no-op rather than a second deduction: a concurrent duplicate
+/// blocks on it and then reads the first one's result.
+model StockDeduction {
+  id             String               @id @default(cuid())
+  pharmacyId     String
+  pharmacy       Pharmacy             @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  /// Hash of the request lines, so reusing a key for a different request is
+  /// refused instead of silently returning the earlier result.
+  requestHash    String
+  /// SALE | FULFILMENT | POS | MANUAL
+  referenceType  String
+  referenceId    String?
+  reason         String
+  status         StockDeductionStatus @default(APPLIED)
+  actorId        String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  allocations StockAllocation[]
+  reversals   StockReversal[]
+
+  @@unique([pharmacyId, idempotencyKey])
+  @@index([pharmacyId, createdAt])
+  @@index([pharmacyId, referenceType, referenceId])
+}
+
+/// Which batch a deduction drew from, and how much of that has been restored.
+model StockAllocation {
+  id               String         @id @default(cuid())
+  deductionId      String
+  deduction        StockDeduction @relation(fields: [deductionId], references: [id], onDelete: Cascade)
+  batchId          String
+  batch            StockBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  medicineId       String
+  quantity         Int
+  reversedQuantity Int            @default(0)
+
+  @@index([deductionId])
+  @@index([batchId])
+}
+
+/// A cancellation or return against a deduction, keyed for idempotency.
+model StockReversal {
+  id             String         @id @default(cuid())
+  deductionId    String
+  deduction      StockDeduction @relation(fields: [deductionId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  /// CANCELLATION | RETURN
+  kind           String
+  reason         String
+  quantity       Int
+  actorId        String?
+  createdAt      DateTime       @default(now())
+
+  @@unique([deductionId, idempotencyKey])
+}
+
+enum PurchaseInvoiceStatus {
+  EXTRACTING
+  EXTRACTION_FAILED
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum PurchaseInvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+/// A supplier invoice moving through upload → extraction → review → approval.
+///
+/// Nothing reaches stock until a pharmacy manager approves it; approval is the
+/// single transaction that creates batches and RECEIPT movements.
+model PurchaseInvoice {
+  id                      String                       @id @default(cuid())
+  pharmacyId              String
+  pharmacy                Pharmacy                     @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  supplierId              String?
+  supplier                Supplier?                    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  status                  PurchaseInvoiceStatus        @default(PENDING_REVIEW)
+  /// UPLOAD | MANUAL
+  source                  String                       @default("UPLOAD")
+  supplierName            String?
+  supplierTaxId           String?
+  supplierAddress         String?
+  supplierPhone           String?
+  invoiceNumber           String?
+  normalizedInvoiceNumber String?
+  invoiceDate             DateTime?                    @db.Date
+  currency                String?
+  subtotal                Decimal?                     @db.Decimal(14, 2)
+  taxTotal                Decimal?                     @db.Decimal(14, 2)
+  grandTotal              Decimal?                     @db.Decimal(14, 2)
+  /// sha256 of the uploaded file — the exact-duplicate check.
+  contentHash             String?
+  extractionModel         String?
+  /// Customer-safe reason extraction failed. Never a provider message.
+  extractionError         String?
+  extractedAt             DateTime?
+  headerUncertainFields   String[]                     @default([])
+  /// Another invoice this one appears to duplicate (same supplier + number).
+  duplicateOfId           String?
+  paymentStatus           PurchaseInvoicePaymentStatus @default(UNPAID)
+  amountPaid              Decimal                      @default(0) @db.Decimal(14, 2)
+  uploadedById            String?
+  approvedById            String?
+  approvedAt              DateTime?
+  rejectedById            String?
+  rejectedAt              DateTime?
+  rejectionReason         String?
+  createdAt               DateTime                     @default(now())
+  updatedAt               DateTime                     @updatedAt
+
+  document PurchaseInvoiceDocument?
+  lines    PurchaseInvoiceLine[]
+
+  @@index([pharmacyId, status, createdAt])
+  @@index([pharmacyId, contentHash])
+  @@index([pharmacyId, normalizedInvoiceNumber])
+  @@index([supplierId])
+}
+
+/// The uploaded invoice file. Own table so list queries never load the bytes —
+/// the same reasoning as VerificationDocument.
+model PurchaseInvoiceDocument {
+  invoiceId String          @id
+  invoice   PurchaseInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  filename  String
+  /// Sniffed from the bytes, never taken from the upload's declared type.
+  mimeType  String
+  sizeBytes Int
+  data      Bytes
+  createdAt DateTime        @default(now())
+}
+
+enum InvoiceLineMatchStatus {
+  MATCHED
+  AMBIGUOUS
+  NOT_FOUND
+  NEEDS_CONFIRMATION
+  CONFIRMED
+}
+
+/// One line of a purchase invoice, as extracted and then as corrected.
+model PurchaseInvoiceLine {
+  id                String                 @id @default(cuid())
+  invoiceId         String
+  invoice           PurchaseInvoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  lineNo            Int
+  rawText           String?
+  medicineName      String?
+  strength          String?
+  dosageForm        String?
+  packSize          String?
+  manufacturer      String?
+  batchNumber       String?
+  manufacturingDate DateTime?              @db.Date
+  expiryDate        DateTime?              @db.Date
+  /// In the units the pharmacy sells (strips, bottles…), as confirmed by staff.
+  quantity          Int?
+  freeQuantity      Int                    @default(0)
+  purchasePrice     Decimal?               @db.Decimal(12, 4)
+  sellingPrice      Decimal?               @db.Decimal(12, 2)
+  taxRate           Decimal?               @db.Decimal(6, 3)
+  taxAmount         Decimal?               @db.Decimal(14, 2)
+  lineTotal         Decimal?               @db.Decimal(14, 2)
+  matchStatus       InvoiceLineMatchStatus @default(NOT_FOUND)
+  medicineId        String?
+  medicine          MedicineEntity?        @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  /// Catalog candidates offered for an ambiguous line.
+  candidates        Json?
+  uncertainFields   String[]               @default([])
+  /// Left out of stock entry by the reviewer.
+  excluded          Boolean                @default(false)
+  /// The batch this line was received into, once approved.
+  batchId           String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  @@index([invoiceId])
+}
+
+/// Per-pharmacy alert configuration. Absent means the defaults below.
+model InventoryAlertSetting {
+  pharmacyId        String   @id
+  pharmacy          Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  /// A medicine at or below this many sellable units is low on stock.
+  lowStockThreshold Int      @default(10)
+  lowStockEnabled   Boolean  @default(true)
+  outOfStockEnabled Boolean  @default(true)
+  expiryEnabled     Boolean  @default(true)
+  expiryWindowsDays Int[]    @default([30, 60, 90])
+  expiredEnabled    Boolean  @default(true)
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+enum InventoryAlertType {
+  LOW_STOCK
+  OUT_OF_STOCK
+  EXPIRING_SOON
+  EXPIRED
+}
+
+enum InventoryAlertState {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+/// One alert condition for one pharmacy. `dedupeKey` names the condition
+/// ("low:<medicineId>", "expiring:<batchId>:30"), so the scheduled job updates
+/// the existing row instead of raising the same alert again every run.
+model InventoryAlert {
+  id               String              @id @default(cuid())
+  pharmacyId       String
+  pharmacy         Pharmacy            @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  type             InventoryAlertType
+  windowDays       Int?
+  medicineId       String?
+  batchId          String?
+  dedupeKey        String
+  title            String
+  message          String
+  state            InventoryAlertState @default(OPEN)
+  firstDetectedAt  DateTime            @default(now())
+  lastDetectedAt   DateTime            @default(now())
+  notifiedAt       DateTime?
+  acknowledgedById String?
+  acknowledgedAt   DateTime?
+  resolvedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@unique([pharmacyId, dedupeKey])
+  @@index([pharmacyId, state])
 }

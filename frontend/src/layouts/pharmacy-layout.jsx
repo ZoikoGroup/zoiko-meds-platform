@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   LayoutDashboard, Boxes, Activity, Upload, PlugZap, Gauge, BarChart3,
   Bell, Building2, CreditCard, Settings, HelpCircle, Menu, LogOut, Sun, Moon, Loader2,
+  Layers, FileText, Truck, TrendingUp,
 } from 'lucide-react'
 import { useAuth } from '@/providers/auth-provider'
 import { useTheme } from '@/providers/theme-provider'
@@ -27,6 +28,16 @@ const NAV_SECTIONS = [
       { label: 'Dashboard', to: '/pharmacy/dashboard', icon: LayoutDashboard },
       { label: 'Inventory', to: '/pharmacy/inventory', icon: Boxes },
       { label: 'Availability', to: '/pharmacy/availability', icon: Activity },
+    ],
+  },
+  {
+    // Batch inventory: stock by batch and expiry, supplier invoices, suppliers.
+    heading: 'Stock',
+    items: [
+      { label: 'Stock & Batches', to: '/pharmacy/stock', icon: Layers },
+      { label: 'Purchase Invoices', to: '/pharmacy/invoices', icon: FileText, matchPrefix: '/pharmacy/invoices/' },
+      { label: 'Suppliers', to: '/pharmacy/suppliers', icon: Truck },
+      { label: 'Stock Insights', to: '/pharmacy/stock-insights', icon: TrendingUp },
     ],
   },
   {
@@ -65,6 +76,10 @@ const PAGE_TITLES = {
   '/pharmacy/notifications': 'Notifications',
   '/pharmacy/profile': 'Pharmacy Profile',
   '/pharmacy/settings': 'Settings',
+  '/pharmacy/stock': 'Stock & Batches',
+  '/pharmacy/invoices': 'Purchase Invoices',
+  '/pharmacy/suppliers': 'Suppliers',
+  '/pharmacy/stock-insights': 'Stock Insights',
 }
 
 export function PharmacyLayout() {
@@ -75,7 +90,8 @@ export function PharmacyLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const isDark = theme === 'dark'
-  const currentTitle = PAGE_TITLES[location.pathname] ?? 'Pharmacy'
+  const currentTitle =
+    PAGE_TITLES[location.pathname] ?? (location.pathname.startsWith('/pharmacy/invoices/') ? 'Invoice Review' : 'Pharmacy')
 
   const handleLogout = () => {
     logout()
@@ -132,7 +148,7 @@ export function PharmacyLayout() {
               )}
               {section.items.map((link) => {
                 const Icon = link.icon
-                const active = location.pathname === link.to
+                const active = location.pathname === link.to || (!!link.matchPrefix && location.pathname.startsWith(link.matchPrefix))
                 return (
                   <Link
                     key={link.to}

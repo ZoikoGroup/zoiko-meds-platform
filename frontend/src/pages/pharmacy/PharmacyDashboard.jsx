@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PharmacyOnboardingState } from '@/components/shared/pharmacy-onboarding-state'
 import { ErrorState } from '@/components/shared/states'
 import { getDashboard } from '@/services/pharmacy-api'
+import { InventoryOverview } from '@/components/inventory/inventory-overview'
 import { STATUS_META } from '@/services/pharmacy-data'
 import {
   Boxes, CheckCircle2, AlertTriangle, XCircle, Clock, Bell, Upload, Activity,
@@ -135,6 +136,9 @@ export default function PharmacyDashboard() {
           )
         })}
       </section>
+
+      {/* Batch inventory: stock, expiry, invoices (renders nothing if unavailable) */}
+      <InventoryOverview />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Recent inventory updates */}
