@@ -70,6 +70,10 @@ model User {
   organizationsUpdated           Organization[]                  @relation("OrganizationUpdatedBy")
   platformApiKeys                PlatformApiKey[]                @relation("PlatformApiKeyCreatedBy")
 
+  // Patient → pharmacy availability confirmation requests.
+  confirmationRequests  ConfirmationRequest[] @relation("ConfirmationRequestPatient")
+  confirmationResponses ConfirmationRequest[] @relation("ConfirmationRequestResponder")
+
   @@index([role])
 }
 
@@ -234,6 +238,8 @@ model MedicineEntity {
   stockMovements       StockMovement[]
   purchaseInvoiceLines PurchaseInvoiceLine[]
 
+  confirmationRequests ConfirmationRequest[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -380,6 +386,8 @@ model Pharmacy {
   purchaseInvoices      PurchaseInvoice[]
   inventoryAlerts       InventoryAlert[]
   inventoryAlertSetting InventoryAlertSetting?
+
+  confirmationRequests ConfirmationRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -865,6 +873,9 @@ enum SignalNotificationType {
   NEARBY_RESTOCK
   RECALL
   SAFETY
+  // A pharmacy answered one of the patient's confirmation requests. Written
+  // directly (key prefix "confirmation:"), never by the saved-medicine regenerator.
+  CONFIRMATION_UPDATE
 }
 
 // A single, per-user ZoikoSignal notification. Rows are (re)generated from the
@@ -2109,4 +2120,55 @@ model InventoryAlert {
 
   @@unique([pharmacyId, dedupeKey])
   @@index([pharmacyId, state])
+}
+
+// ---------------------------------------------------------------------------
+// Confirmation requests — a patient asks one pharmacy to confirm it has a
+// medicine; the pharmacy answers Confirmed or Unavailable.
+//
+// Governance: a confirmation is NOT a reservation and NOT a dispensing or
+// prescription decision. Answering one request never changes the pharmacy's
+// public availability signal or its stock — it only informs the patient who
+// asked (and adds an anonymised CONFIRMATION event to ZoikoSignal aggregates).
+// ---------------------------------------------------------------------------
+
+enum ConfirmationRequestStatus {
+  PENDING
+  CONFIRMED
+  UNAVAILABLE
+}
+
+model ConfirmationRequest {
+  id         String   @id @default(cuid())
+  pharmacyId String
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  patientId  String
+  patient    User     @relation("ConfirmationRequestPatient", fields: [patientId], references: [id], onDelete: Cascade)
+
+  // MediBase identity when the patient picked one; the name is always kept so
+  // the request still reads correctly if the catalogue entry is removed.
+  medicineId   String?
+  medicine     MedicineEntity? @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  medicineName String
+  strength     String?
+  dosageForm   String?
+  quantity     Int?
+  patientNote  String?
+
+  status     ConfirmationRequestStatus @default(PENDING)
+  // Set only while PENDING (patient + pharmacy + medicine) and cleared on the
+  // answer, so "one open request per patient, pharmacy and medicine" is a
+  // unique constraint rather than a check that two taps can race past.
+  pendingKey String?                   @unique
+
+  responseNote  String?
+  respondedAt   DateTime?
+  respondedById String?
+  respondedBy   User?     @relation("ConfirmationRequestResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId, status, createdAt])
+  @@index([patientId, createdAt])
 }

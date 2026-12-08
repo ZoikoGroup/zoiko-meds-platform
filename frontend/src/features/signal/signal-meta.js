@@ -11,6 +11,7 @@ import {
   Siren,
   CheckCircle2,
   MinusCircle,
+  Store,
 } from 'lucide-react'
 
 // Saved-medicine availability status.
@@ -72,6 +73,16 @@ export const NOTIF_META = {
   safety: {
     label: 'Safety Advisory',
     icon: Siren,
+    tone: 'serious',
+    chip: 'bg-info/10 text-info',
+    text: 'text-info',
+    dot: 'bg-info',
+  },
+  // A pharmacy answered the patient's confirmation request. Without this entry
+  // the row fell back to the red "Running Low" style.
+  confirmation: {
+    label: 'Pharmacy Reply',
+    icon: Store,
     tone: 'serious',
     chip: 'bg-info/10 text-info',
     text: 'text-info',

@@ -21,6 +21,7 @@ import { CommercialModule } from './modules/commercial/commercial.module';
 import { ScanModule } from './modules/scan/scan.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { ConfirmationRequestModule } from './modules/confirmation-requests/confirmation-request.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
     ScanModule, // Prescription scan — AI/Vision fallback (OCR runs in-browser)
     IntegrationsModule, // External-dependency status for the admin console
     InventoryModule, // Batch inventory: FEFO stock, invoices, suppliers, alerts
+    ConfirmationRequestModule, // Patient → pharmacy availability confirmation requests
   ],
   providers: [
     // Enforce the configured rate limit globally. Without this the
