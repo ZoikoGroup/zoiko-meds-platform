@@ -22,9 +22,14 @@ const statements = sql
   .filter(Boolean);
 
 describe('batch inventory migration — backward compatibility', () => {
-  it('is the newest migration, so it applies after every existing one', () => {
+  it('applies after every migration that existed before it', () => {
+    // Was "is the newest migration", which stops being true the moment any
+    // later feature adds one. The property that matters is the ordering
+    // against the migration that preceded it when it was written.
     const all = readdirSync(DIR).filter((d) => /^\d{14}_/.test(d)).sort();
-    expect(all.at(-1)).toBe(NAME);
+    const PRECEDING = '20260904120000_verification_change_kinds';
+    expect(all).toContain(NAME);
+    expect(all.indexOf(NAME)).toBe(all.indexOf(PRECEDING) + 1);
   });
 
   it('never drops, truncates, deletes or rewrites anything', () => {

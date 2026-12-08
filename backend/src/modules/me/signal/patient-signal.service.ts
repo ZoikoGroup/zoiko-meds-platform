@@ -116,6 +116,8 @@ const TYPE_UI: Record<SignalNotificationType, string> = {
   NEARBY_RESTOCK: 'nearby-restock',
   RECALL: 'recall',
   SAFETY: 'safety',
+  // Written by confirmation-requests when a pharmacy answers; not regenerated here.
+  CONFIRMATION_UPDATE: 'confirmation',
 };
 
 // Which notification types are gated by which settings toggle.
