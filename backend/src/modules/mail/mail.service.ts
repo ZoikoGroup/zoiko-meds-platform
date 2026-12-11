@@ -35,6 +35,11 @@ export class MailService {
   private readonly fromAddress: string;
   private readonly fromName: string;
   private readonly appBaseUrl: string;
+  /**
+   * Who hears about new sign-ups (ADMIN_REGISTRATION_NOTIFICATION_EMAIL;
+   * info@zoikomeds.com in production). Empty = notices are off.
+   */
+  private readonly adminRegistrationRecipients: string[];
 
   constructor(private readonly config: ConfigService) {
     const host = this.config.get<string>('SMTP_HOST');
@@ -64,6 +69,23 @@ export class MailService {
     } else {
       this.logger.warn(
         'SMTP_HOST not set — using log-only mailer. Emails will be printed to the log, not sent.',
+      );
+    }
+
+    // Deliberately not a boot-time error: a typo here should cost the admin
+    // inbox its notices, not take the API down. It is logged loudly instead.
+    const recipients = parseRecipients(
+      this.config.get<string>('ADMIN_REGISTRATION_NOTIFICATION_EMAIL'),
+    );
+    this.adminRegistrationRecipients = recipients.valid;
+    if (recipients.invalid.length > 0) {
+      this.logger.error(
+        `ADMIN_REGISTRATION_NOTIFICATION_EMAIL entries ignored (not email addresses): ${recipients.invalid.join(', ')}`,
+      );
+    }
+    if (recipients.valid.length === 0) {
+      this.logger.warn(
+        'ADMIN_REGISTRATION_NOTIFICATION_EMAIL not set — new registrations will not be reported to the admin inbox.',
       );
     }
   }
@@ -235,6 +257,80 @@ export class MailService {
   }
 
   /**
+   * Tells the admin inbox that a new account was registered. Sent in addition
+   * to the user's welcome email, never instead of it.
+   *
+   * Carries what an operator needs to recognise the sign-up and nothing more:
+   * no phone number, IP address or device details, since this lands in a
+   * shared inbox.
+   *
+   * Never throws. The account already exists when this runs, so a template or
+   * SMTP failure is logged against the user id and registration carries on.
+   */
+  async sendAdminRegistrationNotice(params: {
+    userId: string;
+    fullName: string;
+    email: string;
+    roleLabel: string;
+    registeredAt: Date;
+    method: 'password' | 'google';
+    isActive: boolean;
+  }): Promise<void> {
+    const recipients = this.adminRegistrationRecipients;
+    if (recipients.length === 0) return;
+
+    try {
+      const subject = 'New User Registration – ZoikoMeds';
+      const usersUrl = `${this.appBaseUrl}/admin/users`;
+      const rows: Array<[string, string]> = [
+        ['Full name', params.fullName],
+        ['Email', params.email],
+        ['Registered', formatUtc(params.registeredAt)],
+        ['Account type', params.roleLabel],
+        ['Sign-up method', params.method === 'google' ? 'Google sign-in' : 'Email and password'],
+        ['Status', params.isActive ? 'Completed — account active' : 'Completed — account inactive'],
+        ['Account ID', params.userId],
+      ];
+      const body = `
+        <p>A new account has been registered on ZoikoMeds.</p>
+        ${this.detailTable(rows)}
+        ${this.button(usersUrl, 'Open Users & Roles')}
+        <p class="muted">You are receiving this because this address is set as the
+        registration notification recipient. It contains personal data — please
+        keep it within the team.</p>
+      `;
+      const html = this.layout('New user registration', body);
+      const text = [
+        'A new account has been registered on ZoikoMeds.',
+        '',
+        ...rows.map(([k, v]) => `${k}: ${v}`),
+        '',
+        `Users & Roles: ${usersUrl}`,
+      ].join('\n');
+
+      if (!this.transporter) {
+        this.logger.log(
+          `[log-only mail] to=${recipients.join(', ')} subject="${subject}"\n${text}`,
+        );
+        return;
+      }
+      await this.transporter.sendMail({
+        from: this.senderFor('INTERNAL'),
+        to: recipients,
+        subject,
+        html,
+        text,
+        headers: { 'X-ZoikoMeds-Stream': 'INTERNAL' },
+      });
+      this.logger.log(`Sent registration notice for user ${params.userId} to the admin inbox`);
+    } catch (err) {
+      this.logger.error(
+        `Registration notice for user ${params.userId} was not delivered to the admin inbox: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /**
    * Sends copy already rendered by the notification template library.
    *
    * Unlike the lifecycle helpers above, this throws on transport failure so the
@@ -333,6 +429,13 @@ export class MailService {
       </table>`;
   }
 
+  private detailTable(rows: Array<[string, string]>) {
+    const cells = rows
+      .map(([k, v]) => `<tr><td class="k">${escapeHtml(k)}</td><td class="v">${escapeHtml(v)}</td></tr>`)
+      .join('');
+    return `<table role="presentation" class="cred" cellpadding="0" cellspacing="0">${cells}</table>`;
+  }
+
   private button(href: string, label: string) {
     return `<p style="margin:28px 0"><a class="btn" href="${href}">${escapeHtml(label)}</a></p>`;
   }
@@ -364,6 +467,33 @@ export class MailService {
   <div class="foot">ZoikoMeds shows governed availability confidence from verified pharmacies — not exact stock. It is not a pharmacy, marketplace, or dispensing service and does not provide medical advice.</div>
 </div></div></body></html>`;
   }
+}
+
+const EMAIL_SHAPE = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[^\s@<>,;"']+$/;
+
+/** A comma-separated recipient list, split into usable and rejected entries. */
+function parseRecipients(raw: string | undefined): { valid: string[]; invalid: string[] } {
+  const entries = String(raw ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const valid = entries.filter((entry) => EMAIL_SHAPE.test(entry)).map((e) => e.toLowerCase());
+  return {
+    // One address listed twice must not get the same notice twice.
+    valid: [...new Set(valid)],
+    invalid: entries.filter((entry) => !EMAIL_SHAPE.test(entry)),
+  };
+}
+
+/** "11 Dec 2026, 14:05 UTC" — labelled, so a reader in any zone reads it right. */
+function formatUtc(date: Date): string {
+  const at = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  const formatted = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(at);
+  return `${formatted} UTC`;
 }
 
 function escapeHtml(input: string): string {

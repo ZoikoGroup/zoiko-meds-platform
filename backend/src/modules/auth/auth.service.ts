@@ -72,6 +72,10 @@ export class AuthService {
 
     // Best-effort welcome; never blocks account creation.
     void this.mail.sendWelcome({ to: user.email, fullName: user.fullName });
+    // Best-effort heads-up to the admin inbox; never throws. Sent only here,
+    // after the row exists, so a repeated attempt (409 above) or a lost race on
+    // the unique email (create rejects) can never produce a second notice.
+    void this.mail.sendAdminRegistrationNotice(this.registrationNotice(user, 'password'));
 
     await this.auditWriter.write(
       user.id,
@@ -328,6 +332,11 @@ export class AuthService {
         },
       });
       void this.mail.sendWelcome({ to: user.email, fullName: user.fullName });
+      // First sign-in through a provider is a registration too. Later sign-ins
+      // find the row and never reach this branch, so no repeat notice.
+      void this.mail.sendAdminRegistrationNotice(
+        this.registrationNotice(user, profile.provider),
+      );
     }
 
     if (!user.isActive) {
@@ -809,6 +818,19 @@ export class AuthService {
     return `${email.slice(0, Math.min(2, at))}****${email.slice(at)}`;
   }
 
+
+  /** What the admin inbox is told about a new account — no phone, IP or device. */
+  private registrationNotice(user: User, method: 'password' | 'google') {
+    return {
+      userId: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      roleLabel: roleLabel(user.role),
+      registeredAt: user.createdAt,
+      method,
+      isActive: user.isActive,
+    };
+  }
 
   /** Create a single-use token, store only its hash, return the raw token. */
   private async createToken(
