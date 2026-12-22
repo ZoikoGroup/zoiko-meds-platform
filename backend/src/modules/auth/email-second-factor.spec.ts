@@ -4,7 +4,9 @@ import { AuthService } from './auth.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { AuditWriter } from '../admin/audit.writer';
+import { ConfigService } from '@nestjs/config';
 import { MfaService } from './mfa/mfa.service';
+import { SessionService } from './session/session.service';
 
 /**
  * The emailed sign-in link (MSA-42).
@@ -42,6 +44,10 @@ function buildService(overrides: { user?: Record<string, unknown> } = {}) {
       findUnique: jest.fn().mockResolvedValue(user),
       update: jest.fn().mockResolvedValue(user),
     },
+    authSession: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      create: jest.fn().mockResolvedValue({ id: 's1' }),
+    },
     passwordResetToken: {
       create: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn(),
@@ -67,10 +73,15 @@ function buildService(overrides: { user?: Record<string, unknown> } = {}) {
 
   const service = new AuthService(
     prisma as unknown as PrismaService,
-    jwt as never,
     mail as unknown as MailService,
     audit as unknown as AuditWriter,
     mfa,
+    new SessionService(
+      prisma as unknown as PrismaService,
+      jwt as never,
+      { get: () => undefined } as unknown as ConfigService,
+      audit as unknown as AuditWriter,
+    ),
   );
 
   return { service, prisma, mail, audit, jwt, mfa, user };

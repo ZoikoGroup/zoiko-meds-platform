@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { UserRole } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditWriter } from '../audit.writer';
+import { sessionLifetimeLabel } from '../../../config/session-lifetime';
 import { isOAuthConfigured } from '../../auth/guards/oauth.guard';
 import { UpdateSecurityPolicyDto } from './update-security-policy.dto';
 
@@ -268,12 +269,13 @@ export class SecurityPostureService {
 
   private sessionLifetime(): SecurityControl {
     const expiry = this.config.get<string>('JWT_EXPIRES_IN', '3600s');
+    const lifetime = (role: UserRole) => sessionLifetimeLabel(this.config, role);
     return {
       id: 'session-lifetime',
       label: 'Session lifetime',
-      detail: `Access tokens expire after ${expiry}. An expired token is rejected on the next request and the console signs the user out.`,
+      detail: `Access tokens expire after ${expiry} and are renewed automatically with a single-use refresh token. Everyone signs in again a fixed time after their last sign-in, however active they are: administrators after ${lifetime(UserRole.SUPER_ADMIN)}, pharmacy managers after ${lifetime(UserRole.PHARMACY_ADMIN)}, everyone else after ${lifetime(UserRole.PUBLIC)}.`,
       state: 'enforced',
-      configuredBy: 'JWT_EXPIRES_IN',
+      configuredBy: 'JWT_EXPIRES_IN, SESSION_LIFETIME_*',
     };
   }
 

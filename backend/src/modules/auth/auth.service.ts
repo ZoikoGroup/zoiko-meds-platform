@@ -5,7 +5,6 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { Prisma, User, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
@@ -20,7 +19,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-import { JwtPayload } from './strategies/jwt.strategy';
+import { RevokeReason, SessionService } from './session/session.service';
 import { OAuthProfile } from './oauth-profile';
 
 const SALT_ROUNDS = 12;
@@ -39,16 +38,17 @@ const LOGIN_LINK_TTL_MINUTES = LOGIN_LINK_TTL_MS / 60_000;
 
 /**
  * Authentication & account administration for the ZoikoMeds platform.
- * Passwords are hashed with bcrypt; sessions are stateless JWTs.
+ * Passwords are hashed with bcrypt; a session is a short-lived JWT renewed with a
+ * rotating refresh token (see SessionService).
  */
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly jwt: JwtService,
     private readonly mail: MailService,
     private readonly auditWriter: AuditWriter,
     private readonly mfa: MfaService,
+    private readonly sessions: SessionService,
   ) {}
 
   async register(dto: RegisterDto, ipAddress?: string, userAgent?: string) {
@@ -95,7 +95,7 @@ export class AuthService {
       ipAddress,
     );
 
-    return this.issueSession(user);
+    return this.issueSession(user, userAgent);
   }
 
   async login(dto: LoginDto, ipAddress?: string, userAgent?: string) {
@@ -270,7 +270,7 @@ export class AuthService {
       ipAddress,
     );
 
-    return this.issueSession(user);
+    return this.issueSession(user, userAgent);
   }
 
   /**
@@ -380,10 +380,48 @@ export class AuthService {
       ipAddress,
     );
 
-    return this.issueSession(user);
+    // The caller puts this token in a redirect URL, so the refresh token is not
+    // issued here — the client collects it with claimRefreshToken().
+    const { accessToken } = await this.sessions.startClaimable(user, userAgent);
+    return { accessToken, user: this.toPublicUser(user) };
   }
 
-  async logout(userId: string, ipAddress?: string, userAgent?: string) {
+  /** Renew a session: a new access token and a new refresh token. */
+  async refresh(refreshToken: string, ipAddress?: string, userAgent?: string) {
+    const { user, ...tokens } = await this.sessions.refresh(refreshToken, ipAddress, userAgent);
+    return { ...tokens, user: this.toPublicUser(user) };
+  }
+
+  /** Hand a Google sign-in its first refresh token. Once, minutes after it began. */
+  claimRefreshToken(sessionId?: string) {
+    return this.sessions.claim(sessionId);
+  }
+
+  /** End every session of an account. Un-awaited, so it can join a $transaction. */
+  revokeUserSessions(userId: string, reason: RevokeReason) {
+    return this.sessions.revokeAll(userId, reason);
+  }
+
+  /**
+   * Sign this device out. Either credential is enough to name the session: the
+   * access token's `sid`, or the refresh token when the access token has
+   * already expired. Other devices are untouched.
+   */
+  async logout(
+    caller: { userId?: string; sessionId?: string; refreshToken?: string },
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const held = caller.refreshToken
+      ? await this.sessions.findByRefreshToken(caller.refreshToken)
+      : null;
+    const userId = caller.userId ?? held?.userId;
+    if (!userId) throw new UnauthorizedException();
+
+    for (const id of new Set([caller.sessionId, held?.id])) {
+      if (id) await this.sessions.revoke(id, 'logout');
+    }
+
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (user) {
       await this.auditWriter.write(
@@ -431,6 +469,7 @@ export class AuthService {
     dto: ChangePasswordDto,
     ipAddress?: string,
     userAgent?: string,
+    currentSessionId?: string,
   ) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -463,10 +502,14 @@ export class AuthService {
       throw new BadRequestException('Current password is incorrect');
     }
     const passwordHash = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash },
-    });
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash },
+      }),
+      // Every other device signs in again; the one making the change stays.
+      this.sessions.revokeAll(userId, 'password_changed', currentSessionId),
+    ]);
 
     await this.auditWriter.write(
       user.id,
@@ -564,6 +607,8 @@ export class AuthService {
         where: { userId: record.userId, usedAt: null, id: { not: record.id } },
         data: { usedAt: new Date() },
       }),
+      // Whoever knew the old password may still be signed in somewhere.
+      this.sessions.revokeAll(record.userId, 'password_reset'),
     ]);
 
     if (record.user) {
@@ -727,7 +772,7 @@ export class AuthService {
       ipAddress,
     );
 
-    return this.issueSession(user);
+    return this.issueSession(user, userAgent);
   }
 
   /**
@@ -854,14 +899,9 @@ export class AuthService {
     return createHash('sha256').update(raw).digest('hex');
   }
 
-  private async issueSession(user: User) {
-    const payload: JwtPayload = {
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-    };
-    const accessToken = await this.jwt.signAsync(payload);
-    return { accessToken, user: this.toPublicUser(user) };
+  private async issueSession(user: User, userAgent?: string) {
+    const tokens = await this.sessions.start(user, userAgent);
+    return { ...tokens, user: this.toPublicUser(user) };
   }
 
   private toPublicUser(user: User) {

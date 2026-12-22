@@ -1,11 +1,9 @@
-import { apiFetch, apiBaseUrl, getToken } from '@/lib/api-client'
+import { apiFetch, authorizedFetch } from '@/lib/api-client'
 
 // ZoikoSignal™ intelligence — the governed, aggregate-only demand & shortage
 // surface (backend: modules/signal). Contract-scoped: requires an ENTERPRISE,
 // GOVERNMENT or ADMIN role (SUPER_ADMIN satisfies). Everything here is
 // k-anonymity-safe aggregate data — never user-level or exact stock.
-
-const BASE_URL = apiBaseUrl()
 
 function qs(params = {}) {
   const search = new URLSearchParams()
@@ -31,10 +29,8 @@ export function getIntelligenceCells(params = {}) {
  * Goes direct to the API (not apiFetch) so we can save the raw file body.
  */
 export async function downloadIntelligenceExport(params = {}, format = 'json') {
-  const token = getToken()
-  const res = await fetch(
-    `${BASE_URL}/signal/intelligence/export${qs({ ...params, format })}`,
-    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  const res = await authorizedFetch(
+    `/signal/intelligence/export${qs({ ...params, format })}`,
   )
   if (!res.ok) throw new Error('Export failed')
   const blob = await res.blob()

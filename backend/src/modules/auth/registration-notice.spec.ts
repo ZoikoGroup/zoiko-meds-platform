@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { AuditWriter } from '../admin/audit.writer';
 import { MfaService } from './mfa/mfa.service';
+import { SessionService } from './session/session.service';
 
 /**
  * Registration emails: the new user gets their welcome, and the admin inbox
@@ -65,6 +66,10 @@ function harness(opts: { sendMail?: jest.Mock; existing?: unknown } = {}) {
       findUnique: jest.fn().mockResolvedValue(opts.existing ?? null),
       create: jest.fn().mockResolvedValue(created),
     },
+    authSession: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      create: jest.fn().mockResolvedValue({ id: 's1' }),
+    },
     organization: { findUnique: jest.fn().mockResolvedValue({ allowOauthSignIn: true }) },
   };
   const audit = { write: jest.fn().mockResolvedValue(undefined) };
@@ -72,10 +77,15 @@ function harness(opts: { sendMail?: jest.Mock; existing?: unknown } = {}) {
 
   const service = new AuthService(
     prisma as unknown as PrismaService,
-    jwt as never,
     mail,
     audit as unknown as AuditWriter,
     {} as MfaService,
+    new SessionService(
+      prisma as unknown as PrismaService,
+      jwt as never,
+      { get: () => undefined } as unknown as ConfigService,
+      audit as unknown as AuditWriter,
+    ),
   );
 
   const recipientsOf = () =>

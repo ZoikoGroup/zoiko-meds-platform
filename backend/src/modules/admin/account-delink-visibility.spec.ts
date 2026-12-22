@@ -176,7 +176,7 @@ function buildWorld({ users, signals = 3 }: { users: Row[]; signals?: number }) 
   const service = new AdminService(
     prisma as unknown as PrismaService,
     { write: jest.fn() } as unknown as AuditWriter,
-    {} as unknown as AuthService,
+    { revokeUserSessions: jest.fn() } as unknown as AuthService,
     {} as unknown as MailService,
   );
 

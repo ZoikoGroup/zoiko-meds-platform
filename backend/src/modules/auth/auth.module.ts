@@ -8,6 +8,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { AuditWriter } from '../admin/audit.writer';
 import { MfaService } from './mfa/mfa.service';
+import { SessionService } from './session/session.service';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { MfaService } from './mfa/mfa.service';
     GoogleStrategy,
     AuditWriter,
     MfaService,
+    SessionService,
   ],
   exports: [AuthService, MfaService],
 })
