@@ -308,6 +308,7 @@ export class AdminService {
     }
 
     const user = await this.prisma.user.update({ where: { id }, data });
+    if (data.isActive === false) await this.auth.revokeUserSessions(id, 'deactivated');
     if (
       (user.role === UserRole.PHARMACY_ADMIN || user.role === UserRole.PHARMACY_STAFF) &&
       !user.pharmacyId
@@ -354,7 +355,10 @@ export class AdminService {
   async resetPassword(actorId: string, id: string, password: string, ipAddress?: string) {
     await this.requireUser(id);
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
-    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id }, data: { passwordHash } }),
+      this.auth.revokeUserSessions(id, 'password_reset'),
+    ]);
     // NEVER log the password itself.
     await this.audit(actorId, 'admin.user.password_reset', id, undefined, ipAddress);
     return { id, message: 'Password has been reset' };
@@ -372,6 +376,9 @@ export class AdminService {
       where: { id },
       data: { isActive },
     });
+    // Already locked out by isActive; this keeps a later reactivation from
+    // bringing the old sessions back to life.
+    if (!isActive) await this.auth.revokeUserSessions(id, 'deactivated');
     await this.audit(
       actorId,
       isActive ? 'admin.user.activate' : 'admin.user.deactivate',

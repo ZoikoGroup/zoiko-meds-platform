@@ -231,6 +231,7 @@ describe('MSA-42 · security posture', () => {
     );
 
     expect(control?.detail).toContain('900s');
+    expect(control?.detail).toMatch(/administrators after 8h, pharmacy managers after 7d, everyone else after 14d/);
     expect(control?.state).toBe('enforced');
   });
 

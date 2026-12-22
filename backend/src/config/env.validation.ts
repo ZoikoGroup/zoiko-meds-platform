@@ -11,6 +11,7 @@ import {
   isValidMobileOAuthRedirect,
   KNOWN_CAPACITOR_ORIGINS,
 } from './mobile-app';
+import { sessionLifetimeProblems } from './session-lifetime';
 
 /** Placeholder/known-weak secrets that must never reach a running instance. */
 const FORBIDDEN_JWT_SECRETS = new Set([
@@ -53,6 +54,9 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
       `JWT_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters in production (got ${jwtSecret.length}).`,
     );
   }
+
+  // --- SESSION_LIFETIME_*: optional; may shorten the policy, never exceed it --
+  errors.push(...sessionLifetimeProblems(config));
 
   // --- DATABASE_URL ----------------------------------------------------------
   const databaseUrl = String(config.DATABASE_URL ?? '');

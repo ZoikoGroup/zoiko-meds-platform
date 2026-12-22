@@ -22,6 +22,7 @@ describe('AdminService — audit IP capture for user management', () => {
       delete: jest.Mock;
       count: jest.Mock;
     };
+    $transaction: jest.Mock;
   };
   let audit: { write: jest.Mock };
   let service: AdminService;
@@ -47,12 +48,13 @@ describe('AdminService — audit IP capture for user management', () => {
         delete: jest.fn().mockResolvedValue(user()),
         count: jest.fn().mockResolvedValue(2), // more than one active super admin
       },
+      $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
     };
     audit = { write: jest.fn() };
     service = new AdminService(
       prisma as unknown as PrismaService,
       audit as unknown as AuditWriter,
-      { sendInviteFor: jest.fn() } as unknown as AuthService,
+      { sendInviteFor: jest.fn(), revokeUserSessions: jest.fn() } as unknown as AuthService,
       { sendAccountCredentials: jest.fn() } as unknown as MailService,
     );
   });

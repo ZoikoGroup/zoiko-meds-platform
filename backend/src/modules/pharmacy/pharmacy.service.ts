@@ -194,7 +194,6 @@ function notificationCategory(row: {
       return 'system';
   }
 }
-
 /**
  * Store the country as its alpha-2 code, whichever form the operator typed.
  *

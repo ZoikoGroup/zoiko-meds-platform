@@ -1,4 +1,4 @@
-import { apiFetch, apiBaseUrl } from '@/lib/api-client'
+import { apiFetch, apiBaseUrl, revokeSession } from '@/lib/api-client'
 import { SUPPORTS_IN_PAGE_OAUTH } from '@/lib/platform'
 
 // Auth endpoints exposed by the NestJS backend (see modules/auth).
@@ -135,8 +135,7 @@ export function resetPasswordRequest(token, newPassword) {
   })
 }
 
+/** End this device's session on the server. Never rejects. */
 export function logoutRequest() {
-  return apiFetch('/auth/logout', {
-    method: 'POST',
-  })
+  return revokeSession()
 }

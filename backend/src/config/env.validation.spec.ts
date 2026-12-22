@@ -29,6 +29,13 @@ describe('validateEnv', () => {
     ).not.toThrow();
   });
 
+  it('accepts session lifetimes up to the policy, and refuses to boot with longer ones', () => {
+    expect(() => validateEnv({ ...base, SESSION_LIFETIME_SUPER_ADMIN: '4h' })).not.toThrow();
+    expect(() => validateEnv({ ...base, SESSION_LIFETIME_SUPER_ADMIN: '30d' })).toThrow(
+      /SESSION_LIFETIME_SUPER_ADMIN.*8h/,
+    );
+  });
+
   it('rejects a missing JWT_SECRET', () => {
     expect(() => validateEnv({ ...base, JWT_SECRET: '' })).toThrow(/JWT_SECRET is required/);
   });

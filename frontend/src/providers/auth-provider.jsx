@@ -6,7 +6,13 @@ import {
   useMemo,
   useState,
 } from 'react'
-import { getToken, setToken, setUnauthorizedHandler } from '@/lib/api-client'
+import {
+  claimRefreshToken,
+  clearSession,
+  getToken,
+  setSession,
+  setUnauthorizedHandler,
+} from '@/lib/api-client'
 import {
   loginRequest,
   registerRequest,
@@ -14,6 +20,7 @@ import {
   updateProfileRequest,
   changePasswordRequest,
   verifyLoginLinkRequest,
+  logoutRequest,
 } from '@/services/auth-api'
 import {
   roleLabel,
@@ -66,8 +73,10 @@ export function AuthProvider({ children }) {
       try {
         const apiUser = await meRequest()
         if (!cancelled) setUser(toClientUser(apiUser))
-      } catch {
-        setToken(null)
+      } catch (err) {
+        // Only a refused session is discarded. Opening the app without signal
+        // must not cost the user their sign-in.
+        if (err?.status === 401) clearSession()
         if (!cancelled) setUser(null)
       } finally {
         if (!cancelled) setBootstrapping(false)
@@ -94,9 +103,8 @@ export function AuthProvider({ children }) {
     const result = await loginRequest(email, password, mfaCode)
     if (result?.mfaEmailSent) return result
 
-    const { accessToken, user: apiUser } = result
-    setToken(accessToken)
-    const clientUser = toClientUser(apiUser)
+    setSession(result)
+    const clientUser = toClientUser(result.user)
     setUser(clientUser)
     return clientUser
   }, [])
@@ -104,53 +112,62 @@ export function AuthProvider({ children }) {
   // Finish a sign-in from an emailed link. The token in the URL is single use
   // and is exchanged for the session here.
   const completeLoginLink = useCallback(async (token) => {
-    const { accessToken, user: apiUser } = await verifyLoginLinkRequest(token)
-    setToken(accessToken)
-    const clientUser = toClientUser(apiUser)
+    const session = await verifyLoginLinkRequest(token)
+    setSession(session)
+    const clientUser = toClientUser(session.user)
     setUser(clientUser)
     return clientUser
   }, [])
 
   const register = useCallback(async (formData) => {
     const { name, fullName, email, phone, password } = formData
-    const { accessToken, user: apiUser } = await registerRequest({
+    const session = await registerRequest({
       email,
       fullName: fullName || name,
       password,
       phone,
     })
-    setToken(accessToken)
-    const clientUser = toClientUser(apiUser)
+    setSession(session)
+    const clientUser = toClientUser(session.user)
     setUser(clientUser)
     return clientUser
   }, [])
 
-  // Adopt a token minted by an OAuth callback: store it, then hydrate the user
-  // from /auth/me. Returns the client user, or throws if the token is invalid.
+  // Adopt a token minted by an OAuth callback: store it, collect the refresh
+  // token that goes with it, then hydrate the user from /auth/me. Returns the client user, or throws if the token is invalid.
   const loginWithToken = useCallback(async (token) => {
-    setToken(token)
+    setSession({ accessToken: token })
+    await claimRefreshToken()
     try {
       const apiUser = await meRequest()
       const clientUser = toClientUser(apiUser)
       setUser(clientUser)
       return clientUser
     } catch (err) {
-      setToken(null)
+      clearSession()
       setUser(null)
       throw err
     }
   }, [])
 
-  const logout = useCallback(() => {
-    setToken(null)
+  const forgetSession = useCallback(() => {
+    clearSession()
     setUser(null)
   }, [])
 
-  // Auto-logout when an authenticated request returns 401 (expired token).
+  // Signing out also ends the session on the server. Not waited for: the request
+  // has read its tokens by the time they are cleared on the next line.
+  const logout = useCallback(() => {
+    logoutRequest()
+    forgetSession()
+  }, [forgetSession])
+
+  // Auto-logout when the session is over and could not be renewed. There is
+  // nothing left on the server to end.
   useEffect(() => {
-    setUnauthorizedHandler(logout)
+    setUnauthorizedHandler(forgetSession)
     return () => setUnauthorizedHandler(null)
-  }, [logout])
+  }, [forgetSession])
 
   const updateProfile = useCallback(async ({ fullName, phone }) => {
     const apiUser = await updateProfileRequest({ fullName, phone })

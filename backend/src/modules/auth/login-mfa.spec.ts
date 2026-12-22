@@ -1,5 +1,4 @@
 import { ArgumentsHost, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { AllExceptionsFilter } from '../../common/filters/all-exceptions.filter';
 import { AppLogger } from '../../common/logger/app-logger.service';
@@ -8,6 +7,7 @@ import { AuditWriter } from '../admin/audit.writer';
 import { MailService } from '../mail/mail.service';
 import { AuthService } from './auth.service';
 import { MfaService } from './mfa/mfa.service';
+import { SessionService } from './session/session.service';
 import { generateCode, generateSecret } from './mfa/totp';
 
 /**
@@ -70,10 +70,12 @@ describe('login · second factor', () => {
     );
     auth = new AuthService(
       prisma as unknown as PrismaService,
-      { signAsync: jest.fn().mockResolvedValue('token'), sign: () => 'token' } as unknown as JwtService,
       {} as unknown as MailService,
       audit as unknown as AuditWriter,
       mfa,
+      {
+        start: jest.fn().mockResolvedValue({ accessToken: 'token', refreshToken: 'refresh' }),
+      } as unknown as SessionService,
     );
   });
 

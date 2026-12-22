@@ -62,6 +62,7 @@ model User {
   alertPreference                AlertPreference?
   searchHistory                  SearchHistory[]
   passwordResets                 PasswordResetToken[]
+  authSessions                   AuthSession[]
   signalNotifications            SignalNotification[]
   signalNotificationPreference   SignalNotificationPreference?
   pharmacyNotificationPreference PharmacyNotificationPreference?
@@ -166,6 +167,45 @@ model PasswordResetToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+}
+
+// One signed-in device. Every sign-in opens its own, so signing out of one leaves
+// the others alone. Access tokens name their session (`sid`), which is what lets
+// a revoked session stop working before its access token expires.
+model AuthSession {
+  id             String    @id @default(cuid())
+  userId         String
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent      String?
+  /// Set only by a Google sign-in, whose redirect can carry the access token but
+  /// must not carry a long-lived one. Until this moment the client may collect
+  /// its first refresh token, once; collecting it clears the value.
+  claimableUntil DateTime?
+  createdAt      DateTime  @default(now())
+  lastUsedAt     DateTime  @default(now())
+  /// Sign-in time plus the lifetime of the owner's role. Refreshing never pushes
+  /// it out; it only changes if the role does (see config/session-lifetime.ts).
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  revokedReason  String?
+
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+}
+
+// Refresh tokens, SHA-256 hashed at rest and valid once. They have no expiry of
+// their own: the session's is the only one. Spent rows are kept as long as the
+// session, because recognising a spent token is how a stolen one is detected.
+model RefreshToken {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash String      @unique
+  usedAt    DateTime?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId])
 }
 
 // ---------------------------------------------------------------------------

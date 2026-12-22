@@ -27,10 +27,13 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { LogoutDto, RefreshTokenDto } from './dto/refresh-token.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from './guards/optional-jwt-auth.guard';
 import { GoogleOAuthGuard } from './guards/oauth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { OAuthProfile } from './oauth-profile';
+import { AuthenticatedUser } from './strategies/jwt.strategy';
 import { MfaService } from './mfa/mfa.service';
 import {
   EmailSecondFactorPreferenceDto,
@@ -188,6 +191,40 @@ export class AuthController {
     return this.auth.login(dto, ipAddress, userAgent);
   }
 
+  // --- Session renewal -------------------------------------------------------
+
+  @Post('refresh')
+  @HttpCode(200)
+  // Keyed by address, and one address can be a whole office or mobile carrier,
+  // so looser than sign-in: the token is 32 random bytes, not a guessable secret.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Exchange a refresh token for a new access token and refresh token',
+    description:
+      'Unauthenticated by design: it is called when the access token has expired. Each refresh token works once. Invalid, expired, revoked and already-used tokens are all answered with the same 401.',
+  })
+  refresh(
+    @Body() dto: RefreshTokenDto,
+    @ClientIp() ipAddress: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.auth.refresh(dto.refreshToken, ipAddress, userAgent);
+  }
+
+  @Post('refresh/claim')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Collect the refresh token of a Google sign-in',
+    description:
+      'The OAuth redirect carries only the access token. This returns the matching refresh token, once, within five minutes of signing in.',
+  })
+  claimRefreshToken(@CurrentUser('sessionId') sessionId?: string) {
+    return this.auth.claimRefreshToken(sessionId);
+  }
+
   // --- OAuth (Google) -------------------------------------------------------
   // Full-page browser flow: the SPA navigates the browser to /auth/<provider>,
   // the provider redirects back to /auth/<provider>/callback, and we bounce the
@@ -245,15 +282,24 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(200)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Log out and record audit event' })
+  @ApiOperation({
+    summary: 'Log out this device and record audit event',
+    description:
+      'Ends the session named by the access token, the refresh token, or both. The refresh token alone is enough, so a device whose access token has expired can still sign out. 401 when neither is valid.',
+  })
   logout(
-    @CurrentUser('id') userId: string,
+    @CurrentUser() user: AuthenticatedUser | undefined,
+    @Body() dto: LogoutDto,
     @ClientIp() ipAddress: string,
     @Headers('user-agent') userAgent: string,
   ) {
-    return this.auth.logout(userId, ipAddress, userAgent);
+    return this.auth.logout(
+      { userId: user?.id, sessionId: user?.sessionId, refreshToken: dto?.refreshToken },
+      ipAddress,
+      userAgent,
+    );
   }
 
   @Get('me')
@@ -284,8 +330,9 @@ export class AuthController {
     @Body() dto: ChangePasswordDto,
     @ClientIp() ipAddress: string,
     @Headers('user-agent') userAgent: string,
+    @CurrentUser('sessionId') sessionId?: string,
   ) {
-    return this.auth.changePassword(userId, dto, ipAddress, userAgent);
+    return this.auth.changePassword(userId, dto, ipAddress, userAgent, sessionId);
   }
 
   @Post('forgot-password')

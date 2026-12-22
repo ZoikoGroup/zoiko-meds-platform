@@ -3,12 +3,16 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { UserRole } from '@prisma/client';
 import { ExtractJwt, Strategy } from 'passport-jwt';
+import { isWithinLifetime } from '../../../config/session-lifetime';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export interface JwtPayload {
   sub: string;
   email: string;
   role: UserRole;
+  /** The AuthSession this token belongs to. Absent on tokens issued before sessions existed. */
+  sid?: string;
+  jti?: string;
 }
 
 export interface AuthenticatedUser {
@@ -17,12 +21,13 @@ export interface AuthenticatedUser {
   fullName: string;
   role: UserRole;
   pharmacyId: string | null;
+  sessionId?: string;
 }
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
-    config: ConfigService,
+    private readonly config: ConfigService,
     private readonly prisma: PrismaService,
   ) {
     super({
@@ -42,12 +47,28 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!user || !user.isActive) {
       throw new UnauthorizedException('Account is inactive or no longer exists');
     }
+    // Same reasoning for the session: signing out, changing a password or reaching
+    // the role's time limit ends it now, not whenever this token happens to expire.
+    if (payload.sid) {
+      const session = await this.prisma.authSession.findUnique({
+        where: { id: payload.sid },
+        select: { revokedAt: true, createdAt: true, expiresAt: true },
+      });
+      if (
+        !session ||
+        session.revokedAt ||
+        !isWithinLifetime(this.config, user.role, session)
+      ) {
+        throw new UnauthorizedException('This session has ended');
+      }
+    }
     return {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
       role: user.role,
       pharmacyId: user.pharmacyId,
+      sessionId: payload.sid,
     };
   }
 }
