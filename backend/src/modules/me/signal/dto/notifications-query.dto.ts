@@ -1,5 +1,6 @@
 import { Transform } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { SavedQueryDto } from '../../dto/saved-query.dto';
 
 const toNum = ({ value }: { value: unknown }) =>
   value === '' || value == null ? undefined : Number(value);
@@ -33,8 +34,11 @@ export type NotificationFilter = (typeof NOTIFICATION_FILTERS)[number];
  * The nav badge and the patient notifications page both read the array form,
  * so widening the shape unconditionally would have changed what they receive
  * for no benefit to either.
+ *
+ * The caller's location is inherited from SavedQueryDto. It does not ask for a
+ * page; it says which pharmacies the notifications should be about.
  */
-export class NotificationsQueryDto {
+export class NotificationsQueryDto extends SavedQueryDto {
   /** 1-based. */
   @IsOptional()
   @Transform(toNum)

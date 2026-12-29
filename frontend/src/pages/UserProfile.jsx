@@ -53,6 +53,12 @@ export default function UserProfile() {
     return error ? t(error.key, error.message) : ''
   }, [form.phone, phoneCountry, t])
 
+  // Nothing to save until a detail differs from the account. Phone numbers are
+  // compared by their digits, so stored spacing does not read as an edit.
+  const digits = (value) => (value || '').replace(/\D/g, '')
+  const hasChanges =
+    form.name.trim() !== (user?.name || '').trim() || digits(form.phone) !== digits(user?.phone)
+
   const saveProfile = async (e) => {
     e.preventDefault()
     setError('')
@@ -182,7 +188,7 @@ export default function UserProfile() {
                     )}
                   </div>
                 </div>
-                <Button type="submit" variant="teal" className="mt-1 w-fit cursor-pointer">{t('saveChanges', 'Save changes')}</Button>
+                <Button type="submit" variant="teal" disabled={!hasChanges} className="mt-1 w-fit cursor-pointer">{t('saveChanges', 'Save changes')}</Button>
               </form>
             </CardContent>
           </Card>

@@ -9,6 +9,7 @@ import {
 import { useAuth } from '@/providers/auth-provider'
 import { useTheme } from '@/providers/theme-provider'
 import { Brand } from '@/components/shared/brand'
+import { SignOutDialog } from '@/components/shared/sign-out-dialog'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -88,6 +89,7 @@ export function PharmacyLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
 
   const isDark = theme === 'dark'
   const currentTitle =
@@ -194,7 +196,7 @@ export function PharmacyLayout() {
           Partner Support
         </a>
         <button
-          onClick={handleLogout}
+          onClick={() => setSignOutOpen(true)}
           className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-danger cursor-pointer transition-colors hover:bg-danger/5"
         >
           <LogOut className="size-5 shrink-0" />
@@ -206,6 +208,8 @@ export function PharmacyLayout() {
 
   return (
     <div className="min-h-dvh bg-background">
+      <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} onConfirm={handleLogout} />
+
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 lg:block">
         {sidebarContent}
       </aside>

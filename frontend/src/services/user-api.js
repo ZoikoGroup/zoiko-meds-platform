@@ -15,11 +15,12 @@ function qs(params = {}) {
 // --- Search & pharmacies -------------------------------------------------
 export const searchMedicines = (params) => apiFetch(`/me/search${qs(params)}`)
 
-export const listNearbyPharmacies = (maxDistance) =>
-  apiFetch(`/me/pharmacies${qs({ maxDistance })}`)
+/** Verified pharmacies near `params` (lat/lng or city, plus a km radius). */
+export const listNearbyPharmacies = (params) => apiFetch(`/me/pharmacies${qs(params)}`)
 
 // --- Dashboard -----------------------------------------------------------
-export const getUserOverview = () => apiFetch('/me/overview')
+/** `params` is the caller's location, which featured medicines are measured from. */
+export const getUserOverview = (params) => apiFetch(`/me/overview${qs(params)}`)
 
 // --- Saved medicines -----------------------------------------------------
 /**

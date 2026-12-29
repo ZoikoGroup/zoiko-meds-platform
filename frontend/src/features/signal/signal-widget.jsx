@@ -58,7 +58,7 @@ export function SignalWidget() {
                       ? t('isBackInStock', 'is back in stock')
                       : a.type === 'limited'
                       ? t('hasLimitedAvailability', 'has limited availability')
-                      : t('isRunningLow', 'is running low')}
+                      : t('isRunningLow', 'is out of stock')}
                   </span>
                 </span>
               </li>

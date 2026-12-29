@@ -13,8 +13,10 @@ export function SavedMedicineCard({ med, index = 0, onQuickAction, onCyclePriori
   const { t } = useLanguage()
   const status = STATUS_META[med.status] ?? STATUS_META.available
   const prio = PRIORITY_META[med.priority] ?? PRIORITY_META.low
-  const outOfStock = med.status === 'out-of-stock'
-  const quickLabel = outOfStock ? 'Find alternatives' : 'Find pharmacy'
+  // Marked out of stock by the pharmacies in reach, or carried by none of them.
+  const noneNearby = med.status === 'out-of-stock'
+  const outOfStock = noneNearby || med.status === 'running-low'
+  const quickLabel = noneNearby ? 'Find alternatives' : 'Find pharmacy'
 
   return (
     <motion.div
@@ -31,7 +33,7 @@ export function SavedMedicineCard({ med, index = 0, onQuickAction, onCyclePriori
             <div className="flex min-w-0 flex-col">
               <span className="truncate text-sm font-bold text-foreground">{med.name}</span>
               <span className="truncate text-xs text-muted-foreground">
-                {med.generic} · {med.strength}
+                {[med.generic, med.strength].filter(Boolean).join(' · ')}
               </span>
             </div>
           </div>
@@ -74,7 +76,7 @@ export function SavedMedicineCard({ med, index = 0, onQuickAction, onCyclePriori
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <Timer className="size-3.5" />
-                Estimated availability
+                {t('expectedToStayInStock', 'Expected to stay in stock')}
               </span>
               <span className="font-semibold text-foreground">{med.estDuration}</span>
             </div>

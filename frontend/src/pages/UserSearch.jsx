@@ -39,7 +39,11 @@ const LOC_KEY = 'zoiko-user-loc'
 // caps its circle at 50 km — so the selected value is now passed straight
 // through instead of being converted from miles.
 const DISTANCES_KM = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50]
-const DEFAULT_DISTANCE_KM = 15
+// Both tabs start at the smallest radius and share whatever the user picks.
+const DEFAULT_DISTANCE_KM = DISTANCES_KM[0]
+/** The radius a link asked for, when it is one the selector offers. */
+const distanceFromLink = (value) =>
+  DISTANCES_KM.includes(Number(value)) ? Number(value) : DEFAULT_DISTANCE_KM
 const normalizeQuery = (q) => (q || '').toLowerCase().replace(/near me|in hyderabad/g, '').trim()
 
 export default function UserSearch() {
@@ -69,7 +73,7 @@ export default function UserSearch() {
   // Precise coordinates from the browser's geolocation, when the user opts in.
   const [coords, setCoords] = useState(null)
   const [geoStatus, setGeoStatus] = useState('idle') // idle | loading | ok | error
-  const [distanceKm, setDistanceKm] = useState(DEFAULT_DISTANCE_KM)
+  const [distanceKm, setDistanceKm] = useState(() => distanceFromLink(searchParams.get('distance')))
   const [showSuggestions, setShowSuggestions] = useState(false)
 
   // --- Medicines read from a scanned prescription --------------------------
@@ -93,8 +97,8 @@ export default function UserSearch() {
     queryParam.trim()
       ? {
           q: normalizeQuery(queryParam),
-          distanceKm: DEFAULT_DISTANCE_KM,
-          maxDistanceKm: DEFAULT_DISTANCE_KM,
+          distanceKm,
+          maxDistanceKm: distanceKm,
           lat: undefined,
           lng: undefined,
           city: localStorage.getItem(LOC_KEY) || undefined,
@@ -110,6 +114,11 @@ export default function UserSearch() {
     setActiveSearch(null)
     setResult(null)
     setLoading(false)
+  }
+
+  const changeDistance = (km) => {
+    setDistanceKm(km)
+    if (activeSearch) clearResults()
   }
 
   // Fetch results ONLY when a search has been committed via runSearch().
@@ -400,6 +409,8 @@ export default function UserSearch() {
           onLocationChange={changeLocation}
           onUseMyLocation={findMyLocation}
           locating={geoStatus === 'loading'}
+          distance={distanceKm}
+          onDistanceChange={changeDistance}
         />
       </div>
 
@@ -553,7 +564,7 @@ export default function UserSearch() {
                 {t('distanceFromMe', 'Distance from me:')}
                 <select
                   value={distanceKm}
-                  onChange={(e) => { setDistanceKm(Number(e.target.value)); if (activeSearch) clearResults() }}
+                  onChange={(e) => changeDistance(Number(e.target.value))}
                   aria-label={t('distanceFromMe', 'Distance from me')}
                   className="rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >

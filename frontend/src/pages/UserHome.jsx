@@ -18,10 +18,11 @@ import { ConfidenceBadge } from '@/components/shared/status'
 import { MedicineSuggestions } from '@/components/shared/medicine-suggestions'
 import { useMedicineSuggestions } from '@/hooks/use-medicine-suggestions'
 import { LocationModal } from '@/components/shared/location-modal'
-import { AVAILABILITY, CONFIRM_NOTE, mapsHref, telHref } from '@/lib/availability'
-import { getUserOverview, listNearbyPharmacies } from '@/services/user-api'
+import { formatDistanceKm, nearbySearchPath, userLocationParams } from '@/lib/user-location'
+import { getUserOverview } from '@/services/user-api'
 import { matchMedicines } from '@/services/medicine-api'
 import { SignalWidget } from '@/features/signal/signal-widget'
+import { NearbyPharmacies } from '@/features/nearby/nearby-pharmacies'
 import { useLanguage } from '@/providers/language-provider'
 import { cn } from '@/lib/utils'
 
@@ -34,8 +35,6 @@ const SUMMARY_META = [
   { key: 'verifiedPharmacies', label: 'Verified pharmacies', icon: Building2, to: '/search' },
   { key: 'activeAlerts', label: 'Active alerts', icon: Bell, to: '/signal' },
 ]
-
-const PIN = { high: 'var(--success)', moderate: 'var(--info)', low: 'var(--warning)', unknown: 'var(--muted-foreground)' }
 
 // Primary tasks surfaced as attractive cards under the hero.
 const QUICK_ACTIONS = [
@@ -64,9 +63,7 @@ export default function UserHome() {
   const [showManualLoc, setShowManualLoc] = useState(false)
   const [manualLocInput, setManualLocInput] = useState('')
   const [isListening, setIsListening] = useState(false)
-  const [activeId, setActiveId] = useState(null)
   const [overview, setOverview] = useState(null)
-  const [pharmacies, setPharmacies] = useState([])
   const [location, setLocation] = useState(
     () => localStorage.getItem('zoiko-user-loc') || '',
   )
@@ -84,18 +81,12 @@ export default function UserHome() {
     }
   }, [])
 
+  // Again whenever the location changes: featured medicines name a pharmacy near it.
   useEffect(() => {
     let alive = true
-    getUserOverview().then((d) => alive && setOverview(d)).catch(() => {})
-    listNearbyPharmacies(10)
-      .then((rows) => {
-        if (!alive) return
-        setPharmacies(rows)
-        setActiveId((prev) => prev || rows[0]?.id || null)
-      })
-      .catch(() => {})
+    getUserOverview(userLocationParams()).then((d) => alive && setOverview(d)).catch(() => {})
     return () => { alive = false }
-  }, [])
+  }, [location])
 
   // Live MediBase™ autocomplete (debounced, backed by /medibase/match).
   const { suggestions, loading: suggLoading, error: suggError } = useMedicineSuggestions(query, { limit: 6 })
@@ -297,7 +288,6 @@ export default function UserHome() {
     }
   }
 
-  const active = pharmacies.find((p) => p.id === activeId)
   const summary = overview?.summary ?? {}
   const featured = overview?.featured ?? []
   const recent = overview?.recentSearches ?? []
@@ -540,7 +530,7 @@ export default function UserHome() {
                 className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground shadow-xs transition-colors hover:border-primary/30 cursor-pointer"
               >
                 <MapPin className="size-3.5 text-muted-foreground" />
-                <span className="text-primary font-bold">Set location</span>
+                <span className="text-primary font-bold">{t('setLocation', 'Set location')}</span>
               </button>
             )}
           </div>
@@ -752,101 +742,11 @@ export default function UserHome() {
           <MapPin className="size-4 text-teal" />
           {t('nearbyVerifiedPharmacies', 'NEARBY VERIFIED PHARMACIES')}
         </h3>
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-          <Card className="overflow-hidden p-0 md:col-span-8">
-            <div className="relative h-[380px] w-full bg-slate-100 dark:bg-slate-900">
-              <svg className="size-full" viewBox="0 0 400 400" role="img" aria-label={t('mapOfNearbyPharmacies', 'Map of nearby verified pharmacies')}>
-                <path d="M0 200 H400 M200 0 V400" stroke="var(--border)" strokeWidth="8" strokeOpacity="0.5" strokeLinecap="round" />
-                <path d="M0 90 L400 300" stroke="var(--border)" strokeWidth="5" strokeOpacity="0.35" strokeLinecap="round" />
-                <g transform="translate(200 200)">
-                  <circle r="16" fill="var(--primary)" fillOpacity="0.15" className="animate-ping" />
-                  <circle r="6" fill="var(--primary)" stroke="#fff" strokeWidth="2.5" />
-                </g>
-                {pharmacies.map((p) => {
-                  const isActive = p.id === activeId
-                  const color = PIN[p.confidence]
-                  return (
-                    <g
-                      key={p.id}
-                      transform={`translate(${p.x} ${p.y})`}
-                      className="cursor-pointer"
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${p.name}, availability confidence ${p.confidence}`}
-                      onClick={() => setActiveId(p.id)}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setActiveId(p.id))}
-                    >
-                      {isActive && <circle r="16" fill={color} fillOpacity="0.22" className="animate-pulse" />}
-                      <path d="M0 -24 C-8 -24 -15 -18 -15 -9 C-15 0 0 11 0 11 C0 11 15 0 15 -9 C15 -18 8 -24 0 -24 Z" fill={color} stroke="#fff" strokeWidth={isActive ? 2.5 : 1.5} />
-                      <circle cy="-10" r="5" fill="#fff" />
-                    </g>
-                  )
-                })}
-              </svg>
-              <div className="absolute bottom-3 start-3 flex items-center gap-3 rounded-xl border border-border bg-card/90 px-3 py-2 text-xs backdrop-blur-sm">
-                <span className="font-semibold text-muted-foreground">{t('confidenceLabel', 'Confidence:')}</span>
-                {[[t('confidenceHigh', 'High'), 'var(--success)'], [t('confidenceModerate', 'Moderate'), 'var(--info)'], [t('confidenceLow', 'Low'), 'var(--warning)']].map(([l, c]) => (
-                  <span key={l} className="flex items-center gap-1.5 text-muted-foreground">
-                    <span className="size-2.5 rounded-full" style={{ background: c }} />{l}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </Card>
-
-          <div className="md:col-span-4">
-            {active && (
-              <Card className="flex h-full flex-col justify-between p-5">
-                <div className="flex flex-col gap-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-col gap-1">
-                      <span className="flex items-center gap-1.5 text-base font-bold text-foreground">
-                        <ShieldCheck className="size-4 shrink-0 text-teal" />
-                        {active.name}
-                      </span>
-                      <span className="text-xs text-muted-foreground">{active.address}</span>
-                    </div>
-                    <Badge variant={active.open ? 'success' : 'secondary'} size="sm">
-                      {active.open ? t('openNow', 'Open') : t('closed', 'Closed')}
-                    </Badge>
-                  </div>
-
-                  <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-muted/40 p-3.5 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{t('availability', 'Availability')}</span>
-                      <ConfidenceBadge level={active.confidence} size="sm" />
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{t('distance', 'Distance')}</span>
-                      <span className="font-semibold text-foreground tabular">{active.distance} km · {active.eta}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">{t('lastConfirmed', 'Last confirmed')}</span>
-                      <span className="font-semibold text-foreground">{active.updated}</span>
-                    </div>
-                  </div>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {AVAILABILITY[active.confidence]?.plain}. Confirm with the pharmacy before visiting.
-                  </p>
-                </div>
-
-                <div className="mt-4 flex gap-2 border-t border-border pt-4">
-                  <Button variant="outline" className="flex-1" asChild>
-                    <a href={telHref(active.phone)}><Clock className="size-4" />Call</a>
-                  </Button>
-                  <Button className="flex-1" asChild>
-                    <a href={mapsHref(`${active.name}, ${active.address}`)} target="_blank" rel="noopener noreferrer">
-                      <MapPin className="size-4" />Directions
-                    </a>
-                  </Button>
-                </div>
-              </Card>
-            )}
-          </div>
-        </div>
+        <NearbyPharmacies location={location} onSetLocation={() => setShowManualLoc(true)} />
       </section>
 
-      {/* Featured medicines */}
+      {/* Featured medicines — none when nothing is reported near the patient */}
+      {featured.length > 0 && (
       <section className="flex flex-col gap-4">
         <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-muted-foreground">
           <Pill className="size-4 text-teal" />
@@ -859,7 +759,7 @@ export default function UserHome() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex flex-col">
                     <span className="text-sm font-bold text-foreground">{med.name}</span>
-                    <span className="text-xs text-muted-foreground">{med.generic} · {med.strength}</span>
+                    <span className="text-xs text-muted-foreground">{[med.generic, med.strength].filter(Boolean).join(' · ')}</span>
                   </div>
                   <ConfidenceBadge level={med.confidence} size="sm" />
                 </div>
@@ -868,11 +768,15 @@ export default function UserHome() {
                     <ShieldCheck className="size-3.5 text-teal" />
                     {med.pharmacy}
                   </span>
-                  <span className="font-semibold text-foreground tabular">{med.distance == null ? '—' : `${med.distance} km`}</span>
+                  <span className="font-semibold text-foreground tabular">
+                    {med.distance == null
+                      ? t('distanceUnavailable', 'Distance unavailable')
+                      : `${t('distance', 'Distance')}: ${formatDistanceKm(med.distance, med.approximate)}`}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span className="flex items-center gap-1"><Clock className="size-3.5" />{t('confirmed', 'Confirmed')} {med.updated}</span>
-                  <button onClick={() => goSearch(med.name)} className="flex items-center gap-1 font-semibold text-primary hover:underline">
+                  <button onClick={() => navigate(nearbySearchPath(med.name))} className="flex items-center gap-1 font-semibold text-primary hover:underline">
                     {t('checkAvailability', 'Check availability')} <ArrowRight className="size-3.5" />
                   </button>
                 </div>
@@ -881,6 +785,7 @@ export default function UserHome() {
           ))}
         </div>
       </section>
+      )}
 
       {/* Recent searches */}
       {recent.length > 0 && (

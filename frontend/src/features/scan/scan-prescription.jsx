@@ -9,7 +9,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { IS_NATIVE } from '@/lib/platform'
+import { IS_NATIVE, needsWebcamDialog } from '@/lib/platform'
 import { pickPrescriptionImage } from '@/lib/native'
 import { reverseGeocode } from '@/lib/geocode'
 import { LOCATION_NAME_UNAVAILABLE, describeLocationFailure, getCurrentLocation } from '@/lib/current-location'
@@ -30,6 +30,7 @@ const DISTANCES_KM = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50]
 // prescription-reader.js.
 import { readPrescription, PrescriptionReadError, confirmMedicine } from './prescription-reader'
 import { MedicineConfirmation } from './medicine-confirmation'
+import { WebcamCapture } from './webcam-capture'
 import { useLanguage } from '@/providers/language-provider'
 
 function isAcceptedFile(file) {
@@ -66,6 +67,9 @@ function isAcceptedFile(file) {
  * @param onUseMyLocation   called for "Use my current location", when the page
  *                          owns location, so the coordinates reach its search.
  * @param locating          whether the page is finding the location.
+ * @param distance          optional; with onDistanceChange, the page's own search
+ *                          radius, so both tabs show and use the same one.
+ * @param onDistanceChange  called with the chosen radius in km.
  */
 export function ScanPrescription({
   onSearchMedicine,
@@ -75,6 +79,8 @@ export function ScanPrescription({
   onLocationChange,
   onUseMyLocation,
   locating: pageLocating,
+  distance: pageDistance,
+  onDistanceChange,
 }) {
   const { t } = useLanguage()
   const fileInput = useRef(null)
@@ -121,8 +127,11 @@ export function ScanPrescription({
   }, [result, resolved, onDetected])
 
 
-  const [distance, setDistance] = useState(25)
+  const [ownDistance, setOwnDistance] = useState(DISTANCES_KM[0])
+  const distance = pageDistance ?? ownDistance
+  const setDistance = onDistanceChange ?? setOwnDistance
   const [locating, setLocating] = useState(false)
+  const [webcamOpen, setWebcamOpen] = useState(false)
 
   const handleFiles = async (files) => {
     const file = files?.[0]
@@ -215,6 +224,17 @@ export function ScanPrescription({
     // rather than leave the button doing nothing.
     else if (outcome.kind === 'unavailable') fallbackInput.current?.click()
     // 'cancelled': the person closed the camera or the picker. Nothing to say.
+  }
+
+  /**
+   * "Take a photo": the camera plugin in the app, the phone's own camera on the
+   * mobile web, and the webcam on a computer, where a file input marked
+   * `capture` only opens the file window.
+   */
+  const takePhoto = () => {
+    if (IS_NATIVE) pickFromDevice('camera', cameraInput)
+    else if (needsWebcamDialog()) setWebcamOpen(true)
+    else cameraInput.current?.click()
   }
 
   const reset = () => {
@@ -621,7 +641,7 @@ export function ScanPrescription({
                 variant="outline"
                 size="lg"
                 className="h-12"
-                onClick={() => (IS_NATIVE ? pickFromDevice('camera', cameraInput) : cameraInput.current?.click())}
+                onClick={takePhoto}
               >
                 <Camera className="size-4" />
                 {t('takePhoto', 'Take a photo')}
@@ -651,6 +671,21 @@ export function ScanPrescription({
       <input ref={fileInput} type="file" accept={ACCEPT} className="hidden" onChange={(e) => handleFiles(e.target.files)} />
       <input ref={cameraInput} type="file" accept="image/jpeg,image/png" capture="environment" className="hidden" onChange={(e) => handleFiles(e.target.files)} />
       <input ref={galleryInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => handleFiles(e.target.files)} />
+
+      {webcamOpen && (
+        <WebcamCapture
+          t={t}
+          onClose={() => setWebcamOpen(false)}
+          onCapture={(file) => {
+            setWebcamOpen(false)
+            handleFiles([file])
+          }}
+          onUploadInstead={() => {
+            setWebcamOpen(false)
+            fileInput.current?.click()
+          }}
+        />
+      )}
 
       {/* Privacy notice */}
       <div className="flex items-start gap-3 rounded-xl border border-warning/25 bg-warning/[0.08] p-3.5">

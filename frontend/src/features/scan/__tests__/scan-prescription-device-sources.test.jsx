@@ -228,9 +228,12 @@ describe('in the Android app, backing out and failing', () => {
   })
 })
 
-describe('on the website, nothing changes', () => {
+describe('on the website, on a phone', () => {
   beforeEach(() => {
     platform.IS_NATIVE = false
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36',
+    )
   })
 
   it('Take a photo clicks the camera input directly', async () => {
@@ -251,5 +254,64 @@ describe('on the website, nothing changes', () => {
 
     expect(clicked).toEqual(['gallery'])
     expect(pickMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('on the website, on a computer', () => {
+  // A desktop browser ignores `capture` and opens the file window, so "Take a
+  // photo" there uses the webcam.
+  const stopTrack = vi.fn()
+  const setCamera = (getUserMedia) =>
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: getUserMedia ? { getUserMedia } : undefined,
+    })
+
+  beforeEach(() => {
+    platform.IS_NATIVE = false
+    stopTrack.mockReset()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  })
+  afterEach(() => setCamera(null))
+
+  it('opens the webcam instead of the file window', async () => {
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] })
+    setCamera(getUserMedia)
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(button(/take a photo/i))
+
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(clicked).toEqual([])
+  })
+
+  it('turns the webcam off when the dialog is closed', async () => {
+    setCamera(vi.fn().mockResolvedValue({ getTracks: () => [{ stop: stopTrack }] }))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(button(/take a photo/i))
+    await user.click(button('Cancel'))
+
+    await waitFor(() => expect(stopTrack).toHaveBeenCalled())
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    ['NotAllowedError', /camera access is blocked/i],
+    ['NotFoundError', /no camera was found/i],
+    ['NotReadableError', /could not be started/i],
+  ])('explains %s and offers a file instead', async (name, message) => {
+    setCamera(vi.fn().mockRejectedValue(Object.assign(new Error(name), { name })))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(button(/take a photo/i))
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(message)
+    await user.click(button(/browse file/i))
+    expect(clicked).toEqual(['file'])
   })
 })

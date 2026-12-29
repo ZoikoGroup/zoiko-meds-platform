@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import { ConfidenceBadge } from '@/components/shared/status'
 import { AVAILABILITY, CONFIRM_NOTE, telHref } from '@/lib/availability'
-import { formatDistanceKm } from '@/lib/user-location'
+import { formatDistanceKm, nearbySearchPath } from '@/lib/user-location'
 import { pharmacyMapsLink } from '@/lib/google-maps-url'
 import {
   useSavedMedicines,
@@ -253,7 +253,7 @@ export default function UserSaved() {
                       variant="outline"
                       size="sm"
                       className="flex-1"
-                      onClick={() => navigate(`/search?q=${encodeURIComponent(med.name)}`)}
+                      onClick={() => navigate(nearbySearchPath(med.name))}
                     >
                       {t('searchAgain', 'Search again')}
                       <ArrowRight className="size-3.5" />

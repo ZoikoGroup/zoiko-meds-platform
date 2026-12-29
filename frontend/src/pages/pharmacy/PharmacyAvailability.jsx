@@ -101,7 +101,7 @@ export default function PharmacyAvailability() {
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-col">
                   <span className="truncate text-sm font-bold text-foreground">{m.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{m.generic} · {m.strength}</span>
+                  <span className="truncate text-xs text-muted-foreground">{[m.generic, m.strength].filter(Boolean).join(' · ')}</span>
                 </div>
                 <StatusBadge tone={meta.tone} size="sm">{meta.label}</StatusBadge>
               </div>
@@ -116,9 +116,9 @@ export default function PharmacyAvailability() {
                     size="sm"
                     variant={m.status === s.value ? 'default' : 'outline'}
                     onClick={() => setStatus(m, s.value)}
-                    className="px-1 text-xs"
+                    className="h-auto min-h-8 whitespace-normal px-1 py-1 text-xs leading-tight"
                   >
-                    {s.label.replace(' Stock', '')}
+                    {s.value === 'limited' ? 'Limited' : s.label}
                   </Button>
                 ))}
               </div>

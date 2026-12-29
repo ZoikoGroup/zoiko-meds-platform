@@ -57,3 +57,17 @@ export const SUPPORTS_VOICE_SEARCH = !IS_NATIVE
  * generated file is written to the cache and handed to the share sheet instead.
  */
 export const SUPPORTS_BLOB_DOWNLOAD = !IS_NATIVE
+
+/**
+ * Whether "Take a photo" should use the webcam dialog.
+ *
+ * Phones and tablets open their own camera app from a file input marked
+ * `capture`, which takes a better picture than a web page can. Desktop browsers
+ * ignore that attribute and open the file window instead.
+ */
+export function needsWebcamDialog(nav = navigator) {
+  if (nav.userAgentData?.mobile) return false
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent)) return false
+  // iPadOS calls itself a Mac; no Mac has a touchscreen.
+  return !(/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1)
+}

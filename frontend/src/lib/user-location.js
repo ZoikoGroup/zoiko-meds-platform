@@ -41,6 +41,16 @@ export function userLocationParams(maxDistanceKm = DEFAULT_RADIUS_KM) {
 }
 
 /**
+ * A search link from a screen that quotes results within the default radius.
+ *
+ * The search page starts at its smallest radius, so without this a card reading
+ * "5.2 km" would open a search that cannot find the pharmacy it just named.
+ */
+export function nearbySearchPath(term) {
+  return `/search?q=${encodeURIComponent(term)}&distance=${DEFAULT_RADIUS_KM}`
+}
+
+/**
  * A distance for display, or '—' when there is none.
  *
  * `approximate` marks a pharmacy the platform placed by geocoding an area — a

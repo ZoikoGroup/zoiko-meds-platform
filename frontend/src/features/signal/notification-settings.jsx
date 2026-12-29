@@ -18,7 +18,7 @@ export function NotificationSettings({ settings, onToggle }) {
     {
       heading: t('availabilityAlerts', 'Availability alerts'),
       items: [
-        { key: 'runningLow', title: t('runningLowTitle', 'Running low'), desc: t('runningLowDesc', 'Notify me when a saved medicine is running low near me.') },
+        { key: 'runningLow', title: t('runningLowTitle', 'Out of stock'), desc: t('runningLowDesc', 'Notify me when a saved medicine is out of stock or limited near me.') },
         { key: 'backInStock', title: t('backInStockTitle', 'Back in stock'), desc: t('backInStockDesc', 'Notify me when a saved medicine is available again.') },
         { key: 'nearbyRestock', title: t('nearbyRestockTitle', 'Nearby restock'), desc: t('nearbyRestockDesc', 'Notify me when a pharmacy reports fresh stock of a saved medicine.') },
       ],

@@ -9,6 +9,7 @@ import { useAuth } from '@/providers/auth-provider'
 import { useTheme } from '@/providers/theme-provider'
 import { useLanguage } from '@/providers/language-provider'
 import { Brand } from '@/components/shared/brand'
+import { SignOutDialog } from '@/components/shared/sign-out-dialog'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -31,6 +32,7 @@ export function UserLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [signOutOpen, setSignOutOpen] = useState(false)
   const [signalUnread, setSignalUnread] = useState(0)
   const [notifUnread, setNotifUnread] = useState(0)
 
@@ -188,7 +190,7 @@ export function UserLayout() {
           <span>{t('helpSupport', 'Help & Support')}</span>
         </a>
         <button
-          onClick={handleLogout}
+          onClick={() => setSignOutOpen(true)}
           className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-danger cursor-pointer transition-all duration-200 ease-in-out hover:bg-danger/5 hover:translate-x-1"
         >
           <span className="flex w-5 justify-center shrink-0">
@@ -202,6 +204,8 @@ export function UserLayout() {
 
   return (
     <div className="min-h-screen bg-background">
+      <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} onConfirm={handleLogout} />
+
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 start-0 z-40 hidden w-64 lg:block">
         {sidebarContent}
@@ -305,7 +309,7 @@ export function UserLayout() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="danger" onSelect={handleLogout}>
+                <DropdownMenuItem variant="danger" onSelect={() => setSignOutOpen(true)}>
                   <LogOut />
                   {t('signOut', 'Sign Out')}
                 </DropdownMenuItem>

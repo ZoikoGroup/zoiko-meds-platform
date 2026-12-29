@@ -21,17 +21,20 @@ import {
 // the network — so "None Nearby" is the honest name for the empty case. Called
 // "Out of Stock" it read as a claim about the medicine itself, which is not
 // what the platform knows: the shelf may be full two states away.
+//
+// `running-low` is the API's name for the band a pharmacy sets by marking a
+// medicine Out of stock, so that is what it reads as here.
 export const STATUS_META = {
   available: { label: 'Available', tone: 'good', dot: 'bg-success', icon: CheckCircle2 },
   limited: { label: 'Limited Stock', tone: 'warning', dot: 'bg-warning', icon: AlertTriangle },
-  'running-low': { label: 'Running Low', tone: 'critical', dot: 'bg-danger', icon: TrendingDown },
+  'running-low': { label: 'Out of Stock', tone: 'critical', dot: 'bg-danger', icon: TrendingDown },
   'out-of-stock': { label: 'None Nearby', tone: 'neutral', dot: 'bg-muted-foreground', icon: MinusCircle },
 }
 
 // Notification / alert types.
 export const NOTIF_META = {
   'running-low': {
-    label: 'Running Low',
+    label: 'Out of Stock',
     icon: TrendingDown,
     tone: 'critical',
     chip: 'bg-danger/10 text-danger',
@@ -79,7 +82,7 @@ export const NOTIF_META = {
     dot: 'bg-info',
   },
   // A pharmacy answered the patient's confirmation request. Without this entry
-  // the row fell back to the red "Running Low" style.
+  // the row fell back to the red "Out of Stock" style.
   confirmation: {
     label: 'Pharmacy Reply',
     icon: Store,
@@ -101,7 +104,7 @@ export const PRIORITY_META = {
 export const NOTIF_FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'unread', label: 'Unread' },
-  { key: 'running-low', label: 'Running Low' },
+  { key: 'running-low', label: 'Out of Stock' },
   { key: 'back-in-stock', label: 'Back in Stock' },
   { key: 'safety', label: 'Safety Alerts' },
 ]
@@ -111,7 +114,7 @@ export const SETTING_GROUPS = [
   {
     heading: 'Availability alerts',
     items: [
-      { key: 'runningLow', title: 'Running low', desc: 'Notify me when a saved medicine is running low near me.' },
+      { key: 'runningLow', title: 'Out of stock', desc: 'Notify me when a saved medicine is out of stock or limited near me.' },
       { key: 'backInStock', title: 'Back in stock', desc: 'Notify me when a saved medicine is available again.' },
       { key: 'nearbyRestock', title: 'Nearby restock', desc: 'Notify me when a nearby pharmacy receives new stock.' },
     ],

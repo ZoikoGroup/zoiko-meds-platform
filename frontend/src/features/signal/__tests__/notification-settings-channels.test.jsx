@@ -47,7 +47,7 @@ const toggle = (name) => screen.getByRole('switch', { name })
 /** The row containing that switch, so its badge can be read. */
 const rowFor = (name) => toggle(name).closest('div.flex.items-start')
 
-const IMPLEMENTED = ['Running low', 'Back in stock', 'Nearby restock', 'Medicine recall alerts', 'Government safety alerts']
+const IMPLEMENTED = ['Out of stock', 'Back in stock', 'Nearby restock', 'Medicine recall alerts', 'Government safety alerts']
 const COMING_SOON = ['Push notifications', 'Email notifications', 'SMS notifications']
 
 describe('channels with no delivery path', () => {

@@ -120,3 +120,24 @@ describe('geocode precision', () => {
     await expect(buildService('test-key').geocode('214 W Kinzie St')).resolves.toBeNull();
   });
 });
+
+describe('resolveOrigin for a place name', () => {
+  const originalFetch = global.fetch;
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('looks a city up once, and retries one that failed', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'OVER_QUERY_LIMIT', results: [] }) })
+      .mockResolvedValue(geocodeResponse({ geometry: { location: { lat: 17.49, lng: 78.33 } } }));
+    global.fetch = fetchMock as never;
+    const service = buildService('test-key');
+
+    await expect(service.resolveOrigin({ city: 'Hyderabad' })).resolves.toBeNull();
+    await expect(service.resolveOrigin({ city: 'Hyderabad' })).resolves.toMatchObject({ lat: 17.49 });
+    await expect(service.resolveOrigin({ city: ' hyderabad ' })).resolves.toMatchObject({ lat: 17.49 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
