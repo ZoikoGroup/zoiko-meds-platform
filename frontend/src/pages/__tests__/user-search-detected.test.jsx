@@ -6,7 +6,7 @@
 // lost — the only way to reach the second medicine was to scan again.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 // --- Mocks: isolate the page from routing, i18n and the network -------------
@@ -61,9 +61,11 @@ const DETECTED = [
   { name: 'Atorvastatin', detail: 'Atorvastatin · 20 mg', strength: '20 mg', needsConfirmation: true, reason: 'Read from your prescription but not found in the catalog' },
 ]
 
+/** The radius props the page hands the scan panel. */
+const scanProps = vi.hoisted(() => ({ current: null }))
 vi.mock('@/features/scan/scan-prescription', () => ({
-  ScanPrescription: ({ onSearchMedicine, onDetected }) => (
-    <div>
+  ScanPrescription: ({ onSearchMedicine, onDetected, distance, onDistanceChange }) => (
+    <div ref={() => { scanProps.current = { distance, onDistanceChange } }}>
       <button type="button" onClick={() => onDetected(DETECTED)}>
         stub-publish-detected
       </button>
@@ -335,7 +337,7 @@ describe('search radius is in kilometres', () => {
     expect(searchNearbyAvailabilityMock.mock.calls[0][0].maxDistanceKm).toBe(25)
   })
 
-  it('defaults to 15 km', async () => {
+  it('defaults to the smallest radius', async () => {
     const user = userEvent.setup()
     render(<UserSearch />)
 
@@ -343,7 +345,24 @@ describe('search radius is in kilometres', () => {
     await user.click(screen.getByRole('button', { name: /Search Availability/i }))
 
     await waitFor(() => expect(searchNearbyAvailabilityMock).toHaveBeenCalled())
-    expect(searchNearbyAvailabilityMock.mock.calls[0][0].maxDistanceKm).toBe(15)
+    expect(searchNearbyAvailabilityMock.mock.calls[0][0].maxDistanceKm).toBe(5)
+  })
+
+  it('shows and shares one radius across both tabs', async () => {
+    // The scan tab started at 25 km while this one started at 15, and what was
+    // chosen there never reached the search.
+    const user = userEvent.setup()
+    render(<UserSearch />)
+    expect(screen.getByLabelText('Distance from me').value).toBe('5')
+    expect(scanProps.current.distance).toBe(5)
+
+    act(() => scanProps.current.onDistanceChange(30))
+    expect(screen.getByLabelText('Distance from me').value).toBe('30')
+
+    await user.type(screen.getByLabelText('Medicine name'), 'Ibuprofen 400 mg')
+    await user.click(screen.getByRole('button', { name: /Search Availability/i }))
+    await waitFor(() => expect(searchNearbyAvailabilityMock).toHaveBeenCalled())
+    expect(searchNearbyAvailabilityMock.mock.calls[0][0].maxDistanceKm).toBe(30)
   })
 
   it('states the radius in km in the availability summary', async () => {

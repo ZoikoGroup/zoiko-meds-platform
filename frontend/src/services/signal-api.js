@@ -52,9 +52,10 @@ export const NOTIFICATIONS_PAGE_SIZE = 10
  * client counting the ten rows it was sent could only ever say ten.
  */
 export function listNotifications(page) {
-  if (!page) return apiFetch('/me/signal/notifications')
+  if (!page) return apiFetch(`/me/signal/notifications${locationQuery()}`)
 
   const params = new URLSearchParams({
+    ...userLocationParams(),
     page: String(page.page ?? 1),
     pageSize: String(page.pageSize ?? NOTIFICATIONS_PAGE_SIZE),
     filter: page.filter ?? 'all',
@@ -62,9 +63,11 @@ export function listNotifications(page) {
   return apiFetch(`/me/signal/notifications?${params.toString()}`)
 }
 
-// Prominent, actionable alerts shown as cards at the top of the page.
+// Prominent, actionable alerts shown as cards at the top of the page. Sent with
+// the patient's location, like every read here, so an alert is raised for the
+// same medicines the cards below show as out of stock or limited.
 export function listActiveAlerts() {
-  return apiFetch('/me/signal/alerts')
+  return apiFetch(`/me/signal/alerts${locationQuery()}`)
 }
 
 /**
@@ -81,7 +84,7 @@ export function getSignalSummary() {
 
 // Lightweight, fast summary for the sidebar unread badge + home widget.
 export function getSignalDigest() {
-  return apiFetch('/me/signal/digest')
+  return apiFetch(`/me/signal/digest${locationQuery()}`)
 }
 
 export function getNotificationSettings() {

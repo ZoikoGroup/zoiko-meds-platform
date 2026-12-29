@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   AvailabilityConfidence,
@@ -14,6 +15,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   publicPharmacyWhere,
+  publicSignalWhere,
   publicSignalsInclude,
   VISIBLE_SIGNAL_WHERE,
 } from '../availability/availability.visibility';
@@ -174,6 +176,30 @@ export class MeService {
    */
   async pharmacies(maxDistance = DEFAULT_RADIUS_KM, origin?: { lat: number; lng: number } | null) {
     return this.nearbyPharmacies(maxDistance, origin ?? null);
+  }
+
+  /**
+   * Nearby verified pharmacies for wherever the caller says they are.
+   *
+   * A location that was given but could not be placed is an error rather than
+   * an unbounded list: answering it with every pharmacy in the network is how a
+   * pharmacy in another state came to be shown as nearby.
+   */
+  async pharmaciesNear(query: SavedQueryDto = {}) {
+    let origin: { lat: number; lng: number } | null;
+    try {
+      origin = await this.nearby.resolveOrigin({
+        lat: query.lat,
+        lng: query.lng,
+        city: query.city,
+      });
+    } catch {
+      throw new ServiceUnavailableException('Your location could not be looked up. Please try again.');
+    }
+    if (!origin && query.city?.trim()) {
+      throw new BadRequestException('That location could not be found.');
+    }
+    return this.pharmacies(query.maxDistance, origin);
   }
 
   // --- Saved medicines -----------------------------------------------------
@@ -417,7 +443,14 @@ export class MeService {
 
   // --- Dashboard overview --------------------------------------------------
 
-  async overview(userId: string) {
+  async overview(userId: string, query: SavedQueryDto = {}) {
+    // The dashboard still loads when the location cannot be resolved; its
+    // featured medicines then carry no distance.
+    const origin = await this.nearby
+      .resolveOrigin({ lat: query.lat, lng: query.lng, city: query.city })
+      .catch(() => null);
+    const maxDistance = query.maxDistance ?? DEFAULT_RADIUS_KM;
+
     const [savedCount, searchCount, verifiedPharmacies, prefs, recentRows, top] =
       await Promise.all([
         this.prisma.savedMedicine.count({ where: { userId } }),
@@ -436,7 +469,20 @@ export class MeService {
           take: 12,
         }),
         this.prisma.medicineEntity.findMany({
-          where: { isSuppressed: false },
+          where: {
+            isSuppressed: false,
+            // Someone's local pharmacies may stock none of an arbitrary twenty
+            // medicines, so ask for ones reported around them.
+            ...(origin
+              ? {
+                  availabilitySignals: {
+                    some: {
+                      AND: [publicSignalWhere(), { pharmacy: this.boxAround(origin, maxDistance) }],
+                    },
+                  },
+                }
+              : {}),
+          },
           include: { availabilitySignals: publicSignalsInclude() },
           take: 20,
         }),
@@ -459,8 +505,22 @@ export class MeService {
       if (recentSearches.length >= 6) break;
     }
 
-    const featured = top
-      .map((m) => this.toMedicineDto(m, top))
+    // With a location, a featured medicine names a pharmacy within the radius
+    // or is not featured: the same rule every other "near you" list follows.
+    const reachable = origin
+      ? top
+          .map((m) => ({
+            ...m,
+            availabilitySignals: (m.availabilitySignals ?? []).filter((s) => {
+              const distance = this.distanceFor(s.pharmacy, origin);
+              return distance != null && distance <= maxDistance;
+            }),
+          }))
+          .filter((m) => m.availabilitySignals.length > 0)
+      : top;
+
+    const featured = reachable
+      .map((m) => this.toMedicineDto(m, reachable, origin))
       .filter(Boolean)
       .sort(
         (a, b) =>
@@ -625,6 +685,7 @@ export class MeService {
       confidence: best?.ui ?? 'unknown',
       pharmacy: best?.signal.pharmacy?.name ?? 'No verified pharmacy nearby',
       distance: best?.distance ?? null,
+      approximate: best?.signal.pharmacy?.locationPrecision === LocationPrecision.APPROXIMATE,
       updated: best ? this.relativeTime(best.signal.computedAt) : 'No recent signal',
       rx: medicine.prescriptionCategory !== 'OTC',
       isGeneric,
@@ -784,6 +845,22 @@ export class MeService {
           (a.distance ?? Number.POSITIVE_INFINITY) - (b.distance ?? Number.POSITIVE_INFINITY) ||
           CONFIDENCE_RANK[a.confidence] - CONFIDENCE_RANK[b.confidence],
       );
+  }
+
+  /**
+   * A lat/lng box containing every point within `km` of `origin`, for narrowing
+   * a query. It is slightly larger than the circle, so callers still measure.
+   */
+  private boxAround(
+    origin: { lat: number; lng: number },
+    km: number,
+  ): Prisma.PharmacyWhereInput {
+    const latSpan = km / 110;
+    const lngSpan = km / (110 * Math.max(0.01, Math.cos(this.rad(origin.lat))));
+    return {
+      latitude: { gte: origin.lat - latSpan, lte: origin.lat + latSpan },
+      longitude: { gte: origin.lng - lngSpan, lte: origin.lng + lngSpan },
+    };
   }
 
   private haversine(lat1: number, lng1: number, lat2: number, lng2: number) {

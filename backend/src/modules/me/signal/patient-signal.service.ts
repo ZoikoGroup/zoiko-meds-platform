@@ -68,6 +68,12 @@ const DEFAULT_RADIUS_KM = 15;
 
 type PatientStatus = 'available' | 'limited' | 'running-low' | 'out-of-stock';
 
+/**
+ * LOW is what the portal writes when a pharmacy marks a medicine Out of stock,
+ * and MODERATE when it marks it Limited. The wire keeps its original name for
+ * the LOW band, `running-low`, because installed apps and the filter chips key
+ * on it; what a patient reads for it is "Out of stock".
+ */
 const CONFIDENCE_TO_STATUS: Record<AvailabilityConfidence, PatientStatus> = {
   HIGH: 'available',
   MODERATE: 'limited',
@@ -87,7 +93,8 @@ const CONFIDENCE_RANK: Record<AvailabilityConfidence, number> = {
 const EST_DURATION: Record<PatientStatus, string | null> = {
   available: '2+ weeks',
   limited: '4–5 days',
-  'running-low': '2–3 days',
+  // Out of stock: there is nothing left to estimate.
+  'running-low': null,
   'out-of-stock': null,
 };
 
@@ -130,6 +137,19 @@ const SETTING_FOR_TYPE: Partial<Record<SignalNotificationType, keyof UpdateSigna
   SAFETY: 'safety',
 };
 
+/**
+ * Which pharmacies a patient's notifications are about.
+ *
+ *   local       those within reach of the location the caller sent
+ *   network     all of them, because the caller sent no location
+ *   unresolved  a location was sent but could not be looked up just now, so
+ *               existing notifications are left exactly as they are
+ */
+type AlertScope =
+  | { kind: 'local'; origin: { lat: number; lng: number }; maxDistance: number }
+  | { kind: 'network' }
+  | { kind: 'unresolved' };
+
 type SignalWithPharmacy = Prisma.AvailabilitySignalGetPayload<{
   include: { pharmacy: true };
 }>;
@@ -158,7 +178,6 @@ export class PatientSignalService {
       lng: query.lng,
       city: query.city,
     });
-    await this.regenerate(userId);
     const saved = await this.loadSavedWithSignals(userId);
     const genericIndex = await this.buildAlternativesIndex(saved.map((s) => s.medicine));
     const maxDistance = query.maxDistance ?? DEFAULT_RADIUS_KM;
@@ -181,7 +200,7 @@ export class PatientSignalService {
    * disagree.
    */
   async listNotifications(userId: string, query: NotificationsQueryDto = {}) {
-    await this.regenerate(userId);
+    await this.regenerate(userId, await this.scopeFor(query));
 
     const where: Prisma.SignalNotificationWhereInput = {
       userId,
@@ -271,8 +290,8 @@ export class PatientSignalService {
     };
   }
 
-  async listActiveAlerts(userId: string) {
-    await this.regenerate(userId);
+  async listActiveAlerts(userId: string, query: SavedQueryDto = {}) {
+    await this.regenerate(userId, await this.scopeFor(query));
     const rows = await this.prisma.signalNotification.findMany({
       where: {
         userId,
@@ -300,7 +319,10 @@ export class PatientSignalService {
       city: query.city,
     });
     const maxDistance = query.maxDistance ?? DEFAULT_RADIUS_KM;
-    await this.regenerate(userId);
+    await this.regenerate(
+      userId,
+      origin ? { kind: 'local', origin, maxDistance } : { kind: 'network' },
+    );
     const [saved, notifs] = await Promise.all([
       this.loadSavedWithSignals(userId),
       this.prisma.signalNotification.findMany({
@@ -320,8 +342,8 @@ export class PatientSignalService {
     };
   }
 
-  async digest(userId: string) {
-    await this.regenerate(userId);
+  async digest(userId: string, query: SavedQueryDto = {}) {
+    await this.regenerate(userId, await this.scopeFor(query));
     const notifs = await this.prisma.signalNotification.findMany({
       where: { userId, dismissed: false, archived: false },
       orderBy: { occurredAt: 'desc' },
@@ -412,14 +434,38 @@ export class PatientSignalService {
 
   // === Generation ==========================================================
 
+  /** The pharmacies this read is about, from the location it was sent with. */
+  private async scopeFor(query: SavedQueryDto): Promise<AlertScope> {
+    try {
+      const origin = await this.nearby.resolveOrigin({
+        lat: query.lat,
+        lng: query.lng,
+        city: query.city,
+      });
+      return origin
+        ? { kind: 'local', origin, maxDistance: query.maxDistance ?? DEFAULT_RADIUS_KM }
+        : { kind: 'network' };
+    } catch {
+      // A failed place lookup must not take the notifications down with it, nor
+      // rewrite them as though the patient had moved.
+      return { kind: 'unresolved' };
+    }
+  }
+
   /**
    * Rebuild the user's notification set from current saved-medicine availability
    * and dispatched platform broadcasts. Idempotent: upserts by `dedupeKey` and
    * prunes stale availability rows, preserving read/archived/dismissed state.
+   *
+   * `scope` is the same set of pharmacies the saved-medicine cards are banded
+   * on. Without it a medicine in stock only in another state raised no alert,
+   * while its card and the tile above both said the patient could not get it.
    */
-  private async regenerate(userId: string): Promise<void> {
+  private async regenerate(userId: string, scope: AlertScope): Promise<void> {
     const prefs = await this.preferencesFor(userId);
-    const saved = await this.loadSavedWithSignals(userId);
+    const saved = scope.kind === 'unresolved' ? [] : await this.loadSavedWithSignals(userId);
+    const origin = scope.kind === 'local' ? scope.origin : null;
+    const maxDistance = scope.kind === 'local' ? scope.maxDistance : undefined;
 
     for (const s of saved) {
       // The per-medicine switch on the Saved Medicines page. It gates only this
@@ -432,11 +478,16 @@ export class PatientSignalService {
       // notifications for a medicine whose alerts the patient had switched
       // off.
       const muted = s.alertsEnabled === false;
-      const status = this.statusFor(s);
+      const status = this.statusFor(s, origin, maxDistance);
+      // `notifiedStatus` always records the whole network, whatever the scope of
+      // this read. Were it local, reading from a second place would look like a
+      // change in stock and announce medicines as back that never went away.
+      const networkStatus = this.statusFor(s);
       const prev = s.notifiedStatus as PatientStatus | null;
-      // No location here, and none needed: notification generation ranks on
-      // confidence then freshness, and distance is only the last tie-break.
-      const best = this.bestSignal(s.medicine.availabilitySignals ?? []);
+      const best = this.bestSignal(
+        this.signalsInRange(s.medicine.availabilitySignals ?? [], origin, maxDistance),
+        origin,
+      );
       const type = muted
         ? null
         : await this.currentTypeFor(userId, s.medicineId, status, prev, best);
@@ -470,8 +521,22 @@ export class PatientSignalService {
         },
       });
 
+      // Available with nothing new to announce: an out-of-stock or limited
+      // alert still standing here is no longer true, read or not.
+      if (status === 'available' && type === null && !suppressed) {
+        await this.prisma.signalNotification.deleteMany({
+          where: { userId, dedupeKey: { in: this.shortageKeys(s.medicineId) } },
+        });
+      }
+
       if (type && currentKey) {
-        const content = this.availabilityContent(type, s.medicine.canonicalName, best);
+        const content = this.availabilityContent(
+          type,
+          s.medicine.canonicalName,
+          best,
+          status,
+          maxDistance,
+        );
         await this.prisma.signalNotification.upsert({
           where: { userId_dedupeKey: { userId, dedupeKey: currentKey } },
           create: {
@@ -491,10 +556,10 @@ export class PatientSignalService {
         });
       }
 
-      if (status !== prev) {
+      if (networkStatus !== prev) {
         await this.prisma.savedMedicine.update({
           where: { id: s.id },
-          data: { notifiedStatus: status },
+          data: { notifiedStatus: networkStatus },
         });
       }
     }
@@ -660,13 +725,29 @@ export class PatientSignalService {
       },
       select: { id: true, dedupeKey: true },
     });
-    if (!standing) return type;
+    if (!standing) {
+      // The patient was told they could not get this, and a pharmacy in reach
+      // has just reported it. That is back in stock for them even when some
+      // distant pharmacy had it all along and `prev` never changed.
+      const shortage = await this.prisma.signalNotification.findFirst({
+        where: { userId, dedupeKey: { in: this.shortageKeys(medicineId) } },
+        select: { id: true },
+      });
+      return shortage ? SignalNotificationType.BACK_IN_STOCK : type;
+    }
 
     // The link service's row already says this medicine is available, so there
     // is nothing for this generator to add. Returning null leaves that row
     // alone rather than raising a second notification beside it.
     if (standing.dedupeKey === `saved-linked:${medicineId}`) return null;
     return SignalNotificationType.BACK_IN_STOCK;
+  }
+
+  /** Keys of the alerts saying a medicine is out of stock or limited. */
+  private shortageKeys(medicineId: string | null): string[] {
+    return [SignalNotificationType.RUNNING_LOW, SignalNotificationType.LIMITED].map(
+      (type) => `med:${medicineId}:${TYPE_UI[type]}`,
+    );
   }
 
   private notificationTypeFor(
@@ -683,7 +764,7 @@ export class PatientSignalService {
       return null;
     }
     if (status === 'limited') return SignalNotificationType.LIMITED;
-    // running-low and out-of-stock both surface as an urgent running-low alert.
+    // Marked out of stock, or carried by no pharmacy in scope: both are urgent.
     return SignalNotificationType.RUNNING_LOW;
   }
 
@@ -691,6 +772,8 @@ export class PatientSignalService {
     type: SignalNotificationType,
     medicineName: string,
     best: RankedSignal | null,
+    status: PatientStatus,
+    maxDistance?: number,
   ): {
     title: string;
     description: string;
@@ -702,17 +785,18 @@ export class PatientSignalService {
     switch (type) {
       case SignalNotificationType.RUNNING_LOW:
         return {
-          title: `${medicineName} is running low`,
-          // Notifications are generated without a location — `regenerate` runs
-          // on every read of this surface, including the ones that carry no
-          // query at all — so this copy cannot claim proximity. It said
-          // "decreasing near your location" about pharmacies that were, in the
-          // case that surfaced it, 1,200 km away, on a page whose own card for
-          // the same medicine said no nearby pharmacy had it. Search is where
-          // the patient finds out what is actually within reach, and that is
-          // what the action offers.
+          // "Out of stock" is something a pharmacy said. With no pharmacy
+          // carrying the medicine, nobody has said it.
+          title:
+            status === 'running-low'
+              ? `${medicineName} is out of stock`
+              : `${medicineName} is currently unavailable`,
+          // Proximity is claimed only when this read was measured from the
+          // patient. Without a location the statement is about the network.
           description:
-            'Availability is decreasing across the verified network. Check what is in stock near you before it runs out.',
+            maxDistance == null
+              ? 'No pharmacy in the verified network currently reports this medicine in stock.'
+              : `No verified pharmacy within ${maxDistance} km of you currently reports this medicine in stock.`,
           actionLabel: 'Find Pharmacy',
           actionKind: 'find',
           actionQuery: medicineName,
@@ -736,9 +820,8 @@ export class PatientSignalService {
       case SignalNotificationType.NEARBY_RESTOCK:
       default:
         return {
-          // Named rather than called "nearby": generation has no location, so
-          // whether this pharmacy is near the patient is not something it can
-          // assert. The name is a fact; the proximity was a guess.
+          // Named rather than called "nearby": a read may carry no location, so
+          // proximity is not something this can always assert. The name is.
           title: nearest
             ? `${nearest} restocked ${medicineName}`
             : `${medicineName} was restocked`,

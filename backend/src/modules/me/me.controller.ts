@@ -39,17 +39,16 @@ export class MeController {
   @Get('pharmacies')
   @ApiOperation({ summary: 'Nearby verified pharmacies' })
   pharmacies(@Query() query: SavedQueryDto) {
-    // "Nearby" is relative to the caller. Without lat/lng there is no point to
-    // be near, so the list is unbounded rather than measured from a fixed one.
-    const origin =
-      query.lat != null && query.lng != null ? { lat: query.lat, lng: query.lng } : null;
-    return this.me.pharmacies(query.maxDistance, origin);
+    // "Nearby" is relative to the caller, given as lat/lng or a city name.
+    // Without either there is no point to be near, so the list is unbounded
+    // rather than measured from a fixed one.
+    return this.me.pharmaciesNear(query);
   }
 
   @Get('overview')
   @ApiOperation({ summary: 'Patient dashboard summary' })
-  overview(@CurrentUser('id') userId: string) {
-    return this.me.overview(userId);
+  overview(@CurrentUser('id') userId: string, @Query() query: SavedQueryDto) {
+    return this.me.overview(userId, query);
   }
 
   @Get('saved')

@@ -140,7 +140,7 @@ export function LocationModal({ open, onOpenChange, currentLocation = '', onSave
             <MapPin className="size-6 text-teal" />
           </div>
           <DialogTitle className="text-lg font-bold text-foreground">
-            {t('setDeliveryLocationTitle', 'Set your delivery location')}
+            {t('setDeliveryLocationTitle', 'Set your location')}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             {t('deliveryLocationDesc', 'Enter a city, area, or 6-digit PIN code to check live medicine availability.')}

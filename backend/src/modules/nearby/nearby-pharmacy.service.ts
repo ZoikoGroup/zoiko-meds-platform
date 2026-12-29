@@ -23,6 +23,12 @@ const MAX_RESULTS = 20;
 // Hard ceiling so a slow/unreachable Google endpoint never stalls a search.
 const REQUEST_TIMEOUT_MS = 4000;
 
+// A place name keeps its coordinates, and the patient surfaces ask for the same
+// one on every read (the notifications page polls), so a resolved city is kept
+// in memory rather than looked up with Google each time.
+const ORIGIN_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const ORIGIN_CACHE_MAX = 1000;
+
 const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 const PLACES_NEARBY_URL = 'https://places.googleapis.com/v1/places:searchNearby';
 
@@ -103,6 +109,10 @@ export class NearbyPharmacyService {
   private readonly logger = new Logger(NearbyPharmacyService.name);
   private readonly apiKey: string;
   private readonly enabled: boolean;
+  private readonly originCache = new Map<
+    string,
+    { lat: number; lng: number; expiresAt: number }
+  >();
 
   constructor(private readonly config: ConfigService) {
     this.apiKey = this.config.get<string>('GOOGLE_PLACES_API_KEY') || '';
@@ -234,10 +244,25 @@ export class NearbyPharmacyService {
     const city = (query.city ?? '').trim();
     if (!city) return null;
 
+    const cacheKey = city.toLowerCase();
+    const cached = this.originCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { lat: cached.lat, lng: cached.lng, resolvedFrom: `geocode:${city}` };
+    }
+
     const url = `${GEOCODE_URL}?address=${encodeURIComponent(city)}&key=${this.apiKey}`;
     const data = await this.fetchJson(url);
     const loc = data?.results?.[0]?.geometry?.location;
+    // Only a successful lookup is kept, so a failed one is retried next time.
     if (data?.status !== 'OK' || !loc) return null;
+    if (this.originCache.size >= ORIGIN_CACHE_MAX) {
+      this.originCache.delete(this.originCache.keys().next().value as string);
+    }
+    this.originCache.set(cacheKey, {
+      lat: loc.lat,
+      lng: loc.lng,
+      expiresAt: Date.now() + ORIGIN_CACHE_TTL_MS,
+    });
     return { lat: loc.lat, lng: loc.lng, resolvedFrom: `geocode:${city}` };
   }
 

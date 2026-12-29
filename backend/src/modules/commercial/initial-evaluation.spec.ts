@@ -798,7 +798,7 @@ describe('8 and 11. one visibility rule, the dashboard count included', () => {
     };
     const me = new MeService(
       prisma as PrismaService,
-      {} as NearbyPharmacyService,
+      { resolveOrigin: jest.fn().mockResolvedValue(null) } as unknown as NearbyPharmacyService,
       {} as SignalIngestService,
     );
 

@@ -25,6 +25,7 @@ const INTERPOLATED = {
   voiceErrorNamed: ['error'],
   saveFailedReason: ['reason'],
   prioritySetNamed: ['name', 'priority'],
+  noPharmaciesNearbyDesc: ['km'],
 }
 
 const tokensIn = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()

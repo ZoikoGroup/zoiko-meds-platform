@@ -39,8 +39,8 @@ export class PatientSignalController {
 
   @Get('digest')
   @ApiOperation({ summary: 'Compact digest for the home widget / nav badge' })
-  digest(@CurrentUser('id') userId: string) {
-    return this.signal.digest(userId);
+  digest(@CurrentUser('id') userId: string, @Query() query: SavedQueryDto) {
+    return this.signal.digest(userId, query);
   }
 
   @Get('saved-status')
@@ -64,8 +64,8 @@ export class PatientSignalController {
 
   @Get('alerts')
   @ApiOperation({ summary: 'Prominent, actionable availability alerts' })
-  alerts(@CurrentUser('id') userId: string) {
-    return this.signal.listActiveAlerts(userId);
+  alerts(@CurrentUser('id') userId: string, @Query() query: SavedQueryDto) {
+    return this.signal.listActiveAlerts(userId, query);
   }
 
   @Get('settings')

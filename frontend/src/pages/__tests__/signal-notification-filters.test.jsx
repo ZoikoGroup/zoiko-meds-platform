@@ -219,7 +219,7 @@ describe('the counts describe the data that is there', () => {
 
     expect(countOn('All')).toBe(5)
     expect(countOn('Unread')).toBe(4)
-    expect(countOn('Running Low')).toBe(1)
+    expect(countOn('Out of Stock')).toBe(1)
     expect(countOn('Back in Stock')).toBe(1)
     expect(countOn('Safety Alerts')).toBe(2)
   })
@@ -233,7 +233,7 @@ describe('the counts describe the data that is there', () => {
   it('never shows a count the list cannot produce', async () => {
     // No stale or hardcoded number: an empty feed is zero everywhere.
     await renderSignal([])
-    for (const label of ['All', 'Unread', 'Running Low', 'Back in Stock', 'Safety Alerts']) {
+    for (const label of ['All', 'Unread', 'Out of Stock', 'Back in Stock', 'Safety Alerts']) {
       expect(countOn(label)).toBe(0)
     }
   })
@@ -241,7 +241,7 @@ describe('the counts describe the data that is there', () => {
 
 describe('clicking a chip shows exactly those notifications', () => {
   const MIXED = () => [
-    notif('running-low', { title: 'Dolo 650 is running low' }),
+    notif('running-low', { title: 'Dolo 650 is out of stock' }),
     notif('back-in-stock', { title: 'Dolo 650 is back in stock' }),
     notif('recall', { title: 'Batch recall notice' }),
     notif('safety', { title: 'Government safety advisory' }),
@@ -256,7 +256,7 @@ describe('clicking a chip shows exactly those notifications', () => {
     // waitFor because the list is wrapped in AnimatePresence: a filtered-out
     // row stays mounted until its exit animation finishes.
     await waitFor(() => {
-      expect(screen.queryByText('Dolo 650 is running low')).toBeNull()
+      expect(screen.queryByText('Dolo 650 is out of stock')).toBeNull()
       expect(screen.queryByText('Batch recall notice')).toBeNull()
     })
     expect(screen.getByText('Dolo 650 is back in stock')).toBeDefined()
@@ -279,7 +279,7 @@ describe('clicking a chip shows exactly those notifications', () => {
 
     await user.click(chip('Safety Alerts'))
 
-    await waitFor(() => expect(screen.queryByText('Dolo 650 is running low')).toBeNull())
+    await waitFor(() => expect(screen.queryByText('Dolo 650 is out of stock')).toBeNull())
     expect(countOn('Safety Alerts')).toBe(2)
     expect(screen.getAllByText(/recall notice|safety advisory/)).toHaveLength(2)
   })
@@ -336,7 +336,7 @@ describe('the list is one page, not the whole history', () => {
     await renderSignal(many())
 
     expect(countOn('All')).toBe(27)
-    expect(countOn('Running Low')).toBe(24)
+    expect(countOn('Out of Stock')).toBe(24)
     expect(countOn('Back in Stock')).toBe(3)
   })
 
@@ -419,7 +419,7 @@ describe('changing a chip starts again at page one', () => {
   ]
 
   it('does not land on page 3 of a chip that has one page', async () => {
-    // Page 3 of Running Low is not a position in Back in Stock. Keeping the
+    // Page 3 of Out of Stock is not a position in Back in Stock. Keeping the
     // number would show an empty list under a chip whose own count says three.
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     await renderSignal(many())
@@ -438,7 +438,7 @@ describe('changing a chip starts again at page one', () => {
     await renderSignal(many())
     await waitFor(() => expect(countOn('All')).toBe(27))
 
-    await user.click(chip('Running Low'))
+    await user.click(chip('Out of Stock'))
 
     await waitFor(() => expect(screen.getByText('Page 1 of 3')).toBeDefined())
     // And the chips still describe everything.

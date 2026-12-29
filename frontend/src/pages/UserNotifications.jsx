@@ -5,6 +5,9 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/shared/states'
 import { useLanguage } from '@/providers/language-provider'
+import { NOTIF_META } from '@/features/signal/signal-meta'
+import { nearbySearchPath } from '@/lib/user-location'
+import { cn } from '@/lib/utils'
 import {
   getPatientNotifications,
   markPatientNotificationRead,
@@ -82,7 +85,7 @@ export default function UserNotifications() {
       handleMarkRead(item)
     }
     if (item.action?.query) {
-      navigate(`/search?q=${encodeURIComponent(item.action.query)}`)
+      navigate(nearbySearchPath(item.action.query))
     } else if (item.type === 'stock' || item.subType) {
       navigate('/signal')
     }
@@ -168,7 +171,10 @@ export default function UserNotifications() {
         <div className="flex flex-col gap-3">
           {visible.map((n) => {
             const meta = TYPE_META[n.type] ?? TYPE_META.system
-            const Icon = meta.icon
+            // A ZoikoSignal alert wears the icon and colour ZoikoSignal gives it,
+            // so "out of stock" and "back in stock" do not look the same here.
+            const signalMeta = NOTIF_META[n.subType]
+            const Icon = signalMeta?.icon ?? meta.icon
             return (
               <Card
                 key={n.id}
@@ -177,8 +183,14 @@ export default function UserNotifications() {
                   (n.unread ? 'border-blue-200 dark:border-blue-900/60 bg-blue-50/40 dark:bg-blue-950/20 shadow-xs' : 'hover:border-border/80')
                 }
               >
-                <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/50 text-[#2563EB] dark:text-[#3B82F6]">
-                  <Icon className="size-5 text-[#2563EB] dark:text-[#3B82F6]" style={{ color: '#2563EB' }} />
+                <span
+                  className={cn(
+                    'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl',
+                    signalMeta?.chip ??
+                      'bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/50 text-[#2563EB] dark:text-[#3B82F6]',
+                  )}
+                >
+                  <Icon className="size-5" />
                 </span>
 
                 <div className="flex min-w-0 flex-1 flex-col gap-1">

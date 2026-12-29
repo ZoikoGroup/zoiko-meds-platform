@@ -126,7 +126,7 @@ export function useSignalSettings() {
 export function useUserOverview() {
   return useQuery({
     queryKey: USER_OVERVIEW_QUERY_KEY,
-    queryFn: getUserOverview,
+    queryFn: () => getUserOverview(userLocationParams()),
     staleTime: 10_000,
   })
 }

@@ -20,6 +20,7 @@ import { SignalStatSkeleton, AlertCardSkeleton, SavedMedicineSkeleton } from '@/
 import { NOTIF_FILTERS } from '@/features/signal/signal-meta'
 import { useSignalSavedStatus } from '@/hooks/use-saved-medicines'
 import { useLanguage } from '@/providers/language-provider'
+import { nearbySearchPath } from '@/lib/user-location'
 import {
   listSavedStatus, listActiveAlerts, listNotifications, getNotificationSettings,
   updateNotificationSettings, markRead, markAllRead, dismissNotification,
@@ -73,7 +74,7 @@ function asPage(res) {
  *
  * "No notifications match this filter" was the same sentence under every chip,
  * which reads as a search that failed rather than as the good news it usually
- * is — nothing has been recalled, nothing has run low. Each chip says its own
+ * is — nothing has been recalled, nothing has run out. Each chip says its own
  * thing instead.
  */
 const EMPTY_BY_FILTER = {
@@ -84,8 +85,8 @@ const EMPTY_BY_FILTER = {
   // on one screen read as a rendering fault rather than as good news.
   unread: ['noUnreadNotifications', 'No unread notifications', 'noUnreadNotificationsDesc',
     'Everything here has been read.'],
-  'running-low': ['noRunningLowYet', 'No running-low notifications yet', 'noRunningLowYetDesc',
-    'Nothing you follow is running low across the verified network.'],
+  'running-low': ['noRunningLowYet', 'No out-of-stock notifications yet', 'noRunningLowYetDesc',
+    'Nothing you follow is out of stock.'],
   'back-in-stock': ['noBackInStockYet', 'No back-in-stock notifications yet', 'noBackInStockYetDesc',
     'When something you follow is stocked again, it shows up here.'],
   safety: ['noSafetyAlertsYet', 'No safety alerts yet', 'noSafetyAlertsYetDesc',
@@ -267,7 +268,7 @@ export default function UserSignal() {
   }, [saved, savedQuery])
 
   // ---- actions ----
-  const goSearch = (term) => navigate(`/search?q=${encodeURIComponent(term)}`)
+  const goSearch = (term) => navigate(nearbySearchPath(term))
 
   const handleAction = (item) => {
     if (item.action?.kind === 'read') {
@@ -344,7 +345,7 @@ export default function UserSignal() {
   const STAT_TILES = [
     { label: t('savedMedicines', 'Saved Medicines'), value: stats.savedMedicines, icon: Heart },
     { label: t('activeAlerts', 'Active Alerts'), value: stats.activeAlerts, icon: Bell, severity: 'serious' },
-    { label: t('runningLow', 'Medicines Running Low'), value: stats.runningLow, icon: TrendingDown, severity: 'critical' },
+    { label: t('runningLow', 'Medicines Out of Stock'), value: stats.runningLow, icon: TrendingDown, severity: 'critical' },
     { label: t('backInStockToday', 'Back in Stock Today'), value: stats.backInStockToday, icon: PackageCheck, severity: 'good' },
   ]
 
@@ -353,7 +354,7 @@ export default function UserSignal() {
   const translatedFilters = [
     { key: 'all', label: t('all', 'All') },
     { key: 'unread', label: t('unread', 'Unread') },
-    { key: 'running-low', label: t('runningLow', 'Running Low') },
+    { key: 'running-low', label: t('runningLow', 'Out of Stock') },
     { key: 'back-in-stock', label: t('backInStock', 'Back in Stock') },
     { key: 'safety', label: t('safetyAlerts', 'Safety Alerts') },
   ]
