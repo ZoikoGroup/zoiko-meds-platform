@@ -1,0 +1,14 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.zoikomeds.app",
+      "sha256_cert_fingerprints": [
+        "D2:E2:02:42:80:2F:5F:4E:7F:D9:38:E0:E8:D7:79:A5:8C:75:F7:43:CC:97:32:EA:EE:5D:C6:F4:2B:A8:40:42",
+        "28:C9:D8:B5:8D:5D:8B:C6:5B:7C:24:02:A7:91:9F:0B:6A:54:28:6F:CA:1E:E5:75:53:11:5E:FB:4F:3E:59:9B",
+        "EE:F7:14:09:33:EA:33:25:87:E9:BF:BE:02:93:64:00:A6:8C:F3:28:BA:E5:7F:C7:9F:78:85:4D:DB:D2:C6:20"
+      ]
+    }
+  }
+]
