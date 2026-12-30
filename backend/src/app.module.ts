@@ -15,6 +15,7 @@ import { MedibaseModule } from './modules/medibase/medibase.module';
 import { AvailabilityModule } from './modules/availability/availability.module';
 import { SignalModule } from './modules/signal/signal.module';
 import { SearchModule } from './modules/search/search.module';
+import { PrivacyRequestModule } from './modules/privacy-request/privacy-request.module';
 import { PharmacyModule } from './modules/pharmacy/pharmacy.module';
 import { EnterpriseModule } from './modules/enterprise/enterprise.module';
 import { CommercialModule } from './modules/commercial/commercial.module';
@@ -44,6 +45,7 @@ import { ConfirmationRequestModule } from './modules/confirmation-requests/confi
     AvailabilityModule, // ZoikoAvail™ confidence engine
     SignalModule, // ZoikoSignal™ intelligence
     SearchModule, // Public medicine search
+    PrivacyRequestModule, // Public account-deletion and data requests
     PharmacyModule, // Pharmacy verification & participation
     EnterpriseModule, // Enterprise inquiries / lead capture
     CommercialModule, // ZM-COM-BILL-001 billing, subscriptions & participation

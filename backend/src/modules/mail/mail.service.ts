@@ -92,6 +92,18 @@ export class MailService {
 
   // --- public API ----------------------------------------------------------
 
+  /**
+   * Plain-text mail to the privacy team. Unlike the other mails it throws when
+   * nothing was sent, so a person is never told a request arrived when it did not.
+   */
+  async sendPrivacyRequest(params: { to: string; subject: string; text: string }): Promise<void> {
+    if (!this.transporter) throw new Error('SMTP is not configured');
+    await this.transporter.sendMail({
+      from: `"${this.fromName}" <${this.fromAddress}>`,
+      ...params,
+    });
+  }
+
   /** Notify a user that an admin provisioned their account, with temp password. */
   async sendAccountCredentials(params: {
     to: string;

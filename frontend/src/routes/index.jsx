@@ -80,6 +80,7 @@ import Register from '@/pages/Register'
 const ForgotPassword = lazyImport(() => import('@/pages/ForgotPassword'), 'ForgotPassword')
 const ResetPassword = lazyImport(() => import('@/pages/ResetPassword'), 'ResetPassword')
 const Privacy = lazyImport(() => import('@/pages/Privacy'), 'Privacy')
+const DeleteAccount = lazyImport(() => import('@/pages/DeleteAccount'), 'DeleteAccount')
 const AuthCallback = lazyImport(() => import('@/pages/AuthCallback'), 'AuthCallback')
 const VerifyLogin = lazyImport(() => import('@/pages/VerifyLogin'), 'VerifyLogin')
 const NotFound = lazyImport(() => import('@/pages/NotFound'), 'NotFound')
@@ -102,6 +103,8 @@ export const router = createBrowserRouter([
   { path: 'reset-password', element: <ResetPassword />, errorElement: <RouteErrorBoundary /> },
   // Public privacy policy: Google Play requires a URL reachable without signing in.
   { path: 'privacy', element: <Privacy />, errorElement: <RouteErrorBoundary /> },
+  // Public account deletion: the URL given to Google Play.
+  { path: 'delete-account', element: <DeleteAccount />, errorElement: <RouteErrorBoundary /> },
   // Super Admin routes (under /admin). In the app build the console stays on the
   // web: any /admin URL — a deep link, or a super admin's portal home — lands on
   // a screen that says so and opens the console in the browser.
