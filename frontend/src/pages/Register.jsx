@@ -225,15 +225,11 @@ export default function Register() {
                 onBlur={() => setPhoneTouched(true)}
                 error={Boolean(phoneTouched && phoneError)}
                 aria-invalid={Boolean(phoneTouched && phoneError)}
-                aria-describedby={phoneTouched && phoneError ? 'phone-error-msg' : 'phone-info-msg'}
+                aria-describedby={phoneTouched && phoneError ? 'phone-error-msg' : undefined}
               />
-              {phoneTouched && phoneError ? (
+              {phoneTouched && phoneError && (
                 <span id="phone-error-msg" role="alert" className="text-[11px] font-medium text-red-500 leading-snug">
                   {phoneError}
-                </span>
-              ) : (
-                <span id="phone-info-msg" className="text-[10px] text-muted-foreground leading-snug">
-                  ℹ️ Used only for optional SMS availability alerts.
                 </span>
               )}
             </div>
